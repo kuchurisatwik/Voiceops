@@ -455,3 +455,85 @@ class Memory(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+# --- Billing (R5) -----------------------------------------------------------
+
+
+class SubscriptionStatus(StrEnum):
+    ACTIVE = "active"
+    CANCELED = "canceled"
+
+
+class InvoiceStatus(StrEnum):
+    DRAFT = "draft"
+    ISSUED = "issued"
+    PAID = "paid"
+    VOID = "void"
+
+
+class Subscription(Base):
+    """A tenant's current plan enrollment.
+
+    Plans themselves are configuration (see ``app/plans.py``), not rows — mirroring
+    pricing-as-config (ADR-0005). One active subscription per organization.
+    """
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_subscription_org"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    plan_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), default=SubscriptionStatus.ACTIVE.value, nullable=False
+    )
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UsageEvent(Base):
+    """A billable usage record, metered from a completed call.
+
+    This is the single source of truth for billing inputs (roadmap R5). Cost is
+    the server-derived provider cost (ADR-0005); ``quantity`` is billable minutes.
+    ``invoice_id`` is set once the event has been rolled into an invoice.
+    """
+
+    __tablename__ = "usage_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    call_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), default="call_minutes", nullable=False)
+    quantity: Mapped[float] = mapped_column(default=0.0, nullable=False)  # billable minutes
+    cost_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)  # provider cost (COGS)
+    invoice_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class Invoice(Base):
+    """A per-period billing statement: subscription fee + metered overage."""
+
+    __tablename__ = "invoices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    plan_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    included_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    used_minutes: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    overage_minutes: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    subscription_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    overage_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    total_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default=InvoiceStatus.ISSUED.value, nullable=False)
+    line_items_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

@@ -317,3 +317,61 @@ class InternalKnowledgeSearch(BaseModel):
     knowledge_base_id: str
     query: str
     top_k: int = Field(default=3, ge=1, le=10)
+
+
+# --- Billing (R5) -----------------------------------------------------------
+
+class PlanOut(BaseModel):
+    id: str
+    name: str
+    monthly_inr: float
+    included_minutes: int
+    overage_inr_per_minute: float
+
+
+class SubscriptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    plan_id: str
+    status: str
+    current_period_start: datetime
+    current_period_end: datetime | None
+
+
+class SubscriptionUpdate(BaseModel):
+    plan_id: str = Field(min_length=1, max_length=64)
+
+
+class UsageSummaryOut(BaseModel):
+    unbilled_minutes: float
+    unbilled_cost_inr: float
+    unbilled_events: int
+
+
+class InvoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    plan_id: str
+    period_start: datetime
+    period_end: datetime
+    included_minutes: int
+    used_minutes: float
+    overage_minutes: float
+    subscription_inr: float
+    overage_inr: float
+    total_inr: float
+    currency: str
+    status: str
+    line_items_json: str | None
+    created_at: datetime
+
+
+class InvoiceGenerateRequest(BaseModel):
+    """Optional explicit period; defaults to the last 30 days when omitted."""
+
+    period_start: datetime | None = None
+    period_end: datetime | None = None

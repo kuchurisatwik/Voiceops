@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.billing import record_call_usage
 from app.config import get_settings
 from app.cost import ProviderCostCalculator, UsageAccumulator
 from app.models import (
@@ -185,6 +186,10 @@ def apply_event(db: Session, event) -> Call:
             call.cost_estimate = _derive_cost_from_usage(db, event.organization_id, usage)
         elif event.cost_estimate is not None:
             call.cost_estimate = event.cost_estimate
+        # Meter the completed call for billing (R5): a UsageEvent is the single
+        # source of truth for invoicing. Idempotent per call.
+        db.flush()  # ensure duration_ms/cost_estimate are set before metering
+        record_call_usage(db, call)
 
     db.commit()
     return call
