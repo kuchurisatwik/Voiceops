@@ -200,3 +200,18 @@ class ToolExecutionOut(BaseModel):
     error: str | None = None
     execution_id: str | None = None
     idempotent_replay: bool = False
+
+
+class InternalToolExecute(BaseModel):
+    """Signed internal request from the runtime to run a tool via the gateway.
+
+    organization_id is trusted only because the request body is HMAC-signed
+    (verified before processing), mirroring the runtime event ingress.
+    """
+
+    organization_id: str
+    tool_name: str
+    arguments: dict = Field(default_factory=dict)
+    call_id: str | None = None
+    idempotency_key: str | None = None
+    confirmed: bool = False

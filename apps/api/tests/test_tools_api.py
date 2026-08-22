@@ -1,8 +1,12 @@
 """Tool registry API (R2): create/list, dry-run via the gateway, RBAC, isolation."""
+import json as _json
+import time as _time
 import uuid
 
+from app.config import get_settings
 from app.models import OrganizationMember, Role, User
 from app.security import create_access_token, hash_password
+from app.webhooks import compute_signature
 from tests.conftest import auth_header, signup
 
 
@@ -75,3 +79,34 @@ def test_tools_are_tenant_isolated(client):
     client.post("/v1/tools", json=_CAL, headers=auth_header(a["access_token"]))
     # Tenant B sees none of tenant A's tools.
     assert client.get("/v1/tools", headers=auth_header(b["access_token"])).json() == []
+
+
+# --- Signed internal execute endpoint (runtime → gateway) -------------------
+
+def _signed_post(client, path, payload):
+    body = _json.dumps(payload).encode()
+    ts = str(int(_time.time()))
+    sig = compute_signature(get_settings().internal_event_secret, ts, body)
+    return client.post(path, content=body,
+                       headers={"Content-Type": "application/json", "X-Signature": sig, "X-Timestamp": ts})
+
+
+def test_internal_execute_runs_tool_when_signed(client):
+    a = signup(client, "tools-int@clinic.example.com", "Tools Int")
+    org = a["organization_id"]
+    client.post("/v1/tools", json=_CAL, headers=auth_header(a["access_token"]))
+
+    resp = _signed_post(client, "/internal/tools/execute", {
+        "organization_id": org, "tool_name": "book_appointment",
+        "arguments": {"date": "2026-09-05", "slot": "11:30"}, "call_id": "call-1",
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "succeeded" and body["output"]["confirmed"] is True
+
+
+def test_internal_execute_rejects_bad_signature(client):
+    resp = client.post("/internal/tools/execute",
+                       content=b'{"organization_id":"x","tool_name":"y"}',
+                       headers={"X-Signature": "deadbeef", "X-Timestamp": str(int(_time.time()))})
+    assert resp.status_code == 400

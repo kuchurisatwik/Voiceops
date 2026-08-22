@@ -17,7 +17,7 @@ the runtime can emit it and account cost/quality per turn.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -99,6 +99,50 @@ class DeterministicResponder:
         if cfg.closing and any(k in low for k in _CLOSING_KEYWORDS):
             return cfg.closing
 
+        return None
+
+
+# --- Tool responder (routes to the Tool Gateway) ----------------------------
+
+# A tool executor runs a tool via the control plane's Tool Gateway and returns
+# its result dict: {"status": "...", "output": {...}, ...}. In production this
+# posts to the signed /internal/tools/execute endpoint; tests inject a fake.
+ToolExecutor = Callable[[str, dict], dict]
+
+
+@dataclass
+class ToolIntent:
+    """Maps a caller intent to a gateway tool call and a spoken confirmation."""
+
+    keywords: tuple[str, ...]
+    tool_name: str
+    build_args: Callable[[str], dict]
+    on_success: Callable[[dict], str]
+
+
+class ToolResponder:
+    """Strategy 3: resolve a turn by invoking a business tool via the gateway.
+
+    Sits above the LLM in the hierarchy (ADR-0004). If a tool intent matches and
+    the gateway call succeeds, the caller hears a deterministic confirmation
+    built from the tool's sanitized output. On failure it returns None so the
+    turn falls through (to the LLM or human transfer).
+    """
+
+    strategy = RoutingStrategy.TOOL.value
+
+    def __init__(self, executor: ToolExecutor, intents: Iterable[ToolIntent]) -> None:
+        self._executor = executor
+        self._intents = list(intents)
+
+    def try_answer(self, text: str, language: str) -> str | None:
+        low = f" {text.lower().strip()} "
+        for intent in self._intents:
+            if any(k.lower() in low for k in intent.keywords):
+                result = self._executor(intent.tool_name, intent.build_args(text))
+                if result.get("status") == "succeeded":
+                    return intent.on_success(result.get("output") or {})
+                return None  # tool denied/failed → fall through to LLM/human
         return None
 
 

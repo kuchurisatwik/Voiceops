@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db, set_tenant_context
-from app.schemas import RuntimeEvent
+from app.schemas import InternalToolExecute, RuntimeEvent
 from app.services.call_service import apply_event
 from app.stores import make_replay_cache
+from app.tools.gateway import ToolGateway
 from app.webhooks import WebhookVerificationError, verify_webhook
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -52,3 +53,52 @@ async def ingest_event(
     set_tenant_context(db, event.organization_id)
     call = apply_event(db, event)
     return {"status": "accepted", "call_id": call.id, "call_status": call.status}
+
+
+def _verify_signed(body: bytes, x_signature: str | None, x_timestamp: str | None) -> None:
+    try:
+        verify_webhook(
+            secret=get_settings().internal_event_secret,
+            body=body,
+            signature=x_signature or "",
+            timestamp=x_timestamp or "",
+            seen_signature=_seen,
+        )
+    except WebhookVerificationError as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(err)) from err
+
+
+@router.post("/tools/execute")
+async def execute_tool(
+    request: Request,
+    x_signature: str | None = Header(default=None),
+    x_timestamp: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Signed internal endpoint: the runtime asks the Tool Gateway to run a tool.
+
+    The LLM never touches this — the runtime orchestrator does, over the signed
+    channel. Authorization/schema/idempotency/audit/cost all happen in the
+    gateway; organization_id is trusted only because the body is authenticated.
+    """
+    body = await request.body()
+    _verify_signed(body, x_signature, x_timestamp)
+    payload = InternalToolExecute.model_validate_json(body)
+    set_tenant_context(db, payload.organization_id)
+    result = ToolGateway(db).execute(
+        organization_id=payload.organization_id,
+        tool_name=payload.tool_name,
+        arguments=payload.arguments,
+        call_id=payload.call_id,
+        idempotency_key=payload.idempotency_key,
+        confirmed=payload.confirmed,
+    )
+    return {
+        "status": result.status,
+        "output": result.output,
+        "latency_ms": result.latency_ms,
+        "cost_estimate": result.cost_estimate,
+        "error": result.error,
+        "execution_id": result.execution_id,
+        "idempotent_replay": result.idempotent_replay,
+    }

@@ -111,3 +111,47 @@ def test_session_uses_llm_only_for_open_turn():
     assert strategies[1] == "deterministic"
     types = [e["event_type"] for e in pub.events]
     assert types.count("llm.started") == 1  # LLM used exactly once
+
+
+# --- Tool responder (strategy 3) --------------------------------------------
+
+from voiceops_runtime.routing import ToolIntent, ToolResponder  # noqa: E402
+
+_BOOKING_INTENT = ToolIntent(
+    keywords=("book", "appointment"),
+    tool_name="book_appointment",
+    build_args=lambda text: {"date": "tomorrow", "slot": "11:30"},
+    on_success=lambda out: f"Booked. Your confirmation is {out.get('booking_id')}.",
+)
+
+
+def test_tool_responder_speaks_confirmation_on_success():
+    def fake_exec(name, args):
+        assert name == "book_appointment"
+        return {"status": "succeeded", "output": {"booking_id": "bkg_abc", "confirmed": True}}
+
+    r = ToolResponder(fake_exec, [_BOOKING_INTENT])
+    ans = r.try_answer("i want to book an appointment", "en-IN")
+    assert ans == "Booked. Your confirmation is bkg_abc."
+
+
+def test_tool_responder_falls_through_on_failure():
+    r = ToolResponder(lambda n, a: {"status": "failed", "error": "x"}, [_BOOKING_INTENT])
+    assert r.try_answer("book an appointment", "en-IN") is None  # → LLM/human
+
+
+def test_tool_responder_ignores_unrelated_turns():
+    called = []
+    r = ToolResponder(lambda n, a: called.append(n) or {"status": "succeeded", "output": {}}, [_BOOKING_INTENT])
+    assert r.try_answer("what are your hours", "en-IN") is None
+    assert called == []  # executor not invoked for non-matching turns
+
+
+def test_hierarchy_prefers_tool_over_llm_in_orchestrator():
+    orch = Orchestrator([
+        DeterministicResponder(CFG),
+        ToolResponder(lambda n, a: {"status": "succeeded", "output": {"booking_id": "bkg_1"}}, [_BOOKING_INTENT]),
+    ])
+    d = orch.route("please book an appointment for tomorrow", "en-IN")
+    assert d.strategy == "tool"
+    assert "bkg_1" in d.response
