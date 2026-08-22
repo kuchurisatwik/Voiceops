@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+
+<html class="h-full bg-background dark:bg-inverse-surface antialiased" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>VoiceOps - Overview</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-secondary-fixed": "#00201d",
+                        "on-tertiary-fixed": "#07006c",
+                        "on-primary-container": "#dad7ff",
+                        "outline-variant": "#c7c4d8",
+                        "on-error": "#ffffff",
+                        "outline": "#777587",
+                        "on-background": "#0b1c30",
+                        "on-surface-variant": "#464555",
+                        "error-container": "#ffdad6",
+                        "secondary-container": "#86f2e4",
+                        "on-primary-fixed": "#0f0069",
+                        "inverse-on-surface": "#eaf1ff",
+                        "secondary-fixed": "#89f5e7",
+                        "on-primary": "#ffffff",
+                        "tertiary": "#3130c0",
+                        "secondary": "#006a61",
+                        "tertiary-fixed": "#e1e0ff",
+                        "on-tertiary-container": "#d9d8ff",
+                        "on-secondary-fixed-variant": "#005049",
+                        "on-tertiary-fixed-variant": "#2f2ebe",
+                        "primary-container": "#4f46e5",
+                        "surface-bright": "#f8f9ff",
+                        "surface-container": "#e5eeff",
+                        "error": "#ba1a1a",
+                        "primary": "#3525cd",
+                        "tertiary-fixed-dim": "#c0c1ff",
+                        "surface-container-high": "#dce9ff",
+                        "on-error-container": "#93000a",
+                        "surface-container-highest": "#d3e4fe",
+                        "surface-container-low": "#eff4ff",
+                        "inverse-primary": "#c3c0ff",
+                        "on-secondary-container": "#006f66",
+                        "surface-dim": "#cbdbf5",
+                        "inverse-surface": "#213145",
+                        "surface-container-lowest": "#ffffff",
+                        "on-tertiary": "#ffffff",
+                        "on-surface": "#0b1c30",
+                        "primary-fixed": "#e2dfff",
+                        "primary-fixed-dim": "#c3c0ff",
+                        "surface": "#f8f9ff",
+                        "on-primary-fixed-variant": "#3323cc",
+                        "background": "#f8f9ff",
+                        "secondary-fixed-dim": "#6bd8cb",
+                        "surface-variant": "#d3e4fe",
+                        "surface-tint": "#4d44e3",
+                        "tertiary-container": "#4b4dd8",
+                        "on-secondary": "#ffffff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "section-margin": "32px",
+                        "sidebar-width": "280px",
+                        "unit": "4px",
+                        "stack-gap": "16px",
+                        "container-padding": "24px"
+                    },
+                    "fontFamily": {
+                        "headline-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "label-md": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "mono-sm": ["JetBrains Mono"],
+                        "body-md": ["Inter"]
+                    },
+                    "fontSize": {
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .glass-card {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(12px);
+            border: 1px solid #E2E8F0;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.02);
+        }
+        .glass-card:hover {
+            border-color: rgba(79, 70, 229, 0.2);
+        }
+        /* Chart specific styles to avoid large svg/data URIs */
+        .bar-chart-bg {
+            background: repeating-linear-gradient(
+                0deg,
+                transparent,
+                transparent 19px,
+                rgba(226, 232, 240, 0.5) 20px
+            );
+        }
+    </style>
+</head>
+<body class="flex h-full font-body-md text-on-surface bg-background dark:bg-inverse-surface">
+<!-- SideNavBar -->
+<nav class="hidden md:flex flex-col w-[280px] h-full fixed left-0 top-0 bg-surface-container-lowest dark:bg-inverse-surface shadow-sm z-20 transition-all duration-300">
+<!-- Workspace Switcher -->
+<div class="h-16 flex items-center px-container-padding border-b border-outline-variant/30 hover:bg-surface-container cursor-pointer transition-colors duration-200">
+<div class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-bold mr-3">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">medical_services</span>
+</div>
+<div class="flex-1 overflow-hidden">
+<div class="font-headline-md text-headline-md font-bold text-primary dark:text-inverse-primary truncate">VoiceOps</div>
+<div class="font-label-md text-label-md text-on-surface-variant truncate">Apollo Clinic</div>
+</div>
+<span class="material-symbols-outlined text-outline">expand_more</span>
+</div>
+<!-- Navigation Links -->
+<div class="flex flex-col gap-unit p-container-padding flex-1 overflow-y-auto">
+<a class="flex items-center px-3 py-2 text-primary dark:text-primary-fixed-dim bg-primary-fixed/20 dark:bg-primary-fixed-dim/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">dashboard</span>
+<span class="font-body-md text-body-md font-medium">Overview</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">support_agent</span>
+<span class="font-body-md text-body-md">Agents</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">call</span>
+<span class="font-body-md text-body-md">Calls</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">menu_book</span>
+<span class="font-body-md text-body-md">Knowledge</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">extension</span>
+<span class="font-body-md text-body-md">Integrations</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">leaderboard</span>
+<span class="font-body-md text-body-md">Analytics</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">settings</span>
+<span class="font-body-md text-body-md">Settings</span>
+</a>
+</div>
+<!-- Footer Links -->
+<div class="flex flex-col gap-unit p-container-padding border-t border-outline-variant/30">
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">help</span>
+<span class="font-body-md text-body-md">Support</span>
+</a>
+<a class="flex items-center px-3 py-2 text-on-surface-variant dark:text-outline-variant hover:bg-surface-container dark:hover:bg-on-surface-variant/10 rounded-lg transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined mr-3">person</span>
+<span class="font-body-md text-body-md">Account</span>
+</a>
+<!-- DPDP Cues Sidebar Footer -->
+<div class="mt-4 px-3 py-2 bg-surface-container-high rounded-lg flex items-start gap-2 border border-outline-variant/50">
+<span class="material-symbols-outlined text-secondary text-[16px] mt-0.5">verified_user</span>
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant text-[10px] leading-tight font-medium">DPDP Compliant</p>
+<p class="font-label-md text-label-md text-outline text-[9px] leading-tight mt-0.5">Data Residency: India</p>
+</div>
+</div>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 md:ml-[280px] flex flex-col min-h-screen">
+<!-- TopNavBar -->
+<header class="h-16 sticky top-0 z-10 bg-surface/90 backdrop-blur-sm border-b border-outline-variant dark:border-outline flex justify-between items-center px-container-padding w-full transition-all duration-150">
+<div class="flex items-center flex-1 max-w-xl">
+<!-- Search Bar -->
+<div class="relative w-full hidden md:block">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">search</span>
+<input class="w-full pl-10 pr-4 py-2 bg-surface-container-lowest border-outline-variant rounded-lg text-body-md font-body-md focus:ring-primary focus:border-primary transition-all duration-200 shadow-sm placeholder-outline" placeholder="Search patient records, call logs..." type="text"/>
+</div>
+<div class="md:hidden font-headline-md text-headline-md font-bold text-primary">Overview</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="md:hidden text-on-surface-variant">
+<span class="material-symbols-outlined">search</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors duration-150 relative">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-0 right-0 w-2 h-2 bg-error rounded-full"></span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors duration-150 hidden sm:block">
+<span class="material-symbols-outlined">help_outline</span>
+</button>
+<button class="bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md px-4 py-2 rounded-lg flex items-center gap-2 transition-colors duration-200 shadow-sm ml-2">
+<span class="material-symbols-outlined text-[18px]">add</span>
+                    Create Agent
+                </button>
+<img alt="User Profile Avatar" class="w-8 h-8 rounded-full border border-outline-variant object-cover ml-2 sm:ml-4" data-alt="A professional corporate headshot of a female Indian medical clinic operations manager, early 30s, warm expression, wearing a tailored blazer, subtle modern office lighting in the background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCluzOz78FZFyvavKjjFDGCjxTCdNt0Vkiw9BtqXJUJoFvLi8gqFc1CaLHJI2eLU56CTja0IT8FGM40GqElO3w4IL0d9zsbE7oupy2157dxk6R_ogHs6dzZ0-jtoJdRpmbxfQEpfvDRpPNEosNbMr8qVgki3W0oobE3xIUsBj4MkUa-qsAOk8umPUGG35Vo6PEYI-LmtYZC7Ijh8Odhgsc7WAwAgvKRw6qIb-V9SDFNk-VUWIV1QX2e"/>
+</div>
+</header>
+<!-- Main Dashboard Canvas -->
+<main class="flex-1 p-container-padding flex flex-col gap-section-margin max-w-[1600px] mx-auto w-full">
+<!-- Page Header (Mobile/Tablet context mainly, as desktop has nav) -->
+<div class="flex justify-between items-end">
+<div>
+<h1 class="font-display-lg text-display-lg text-on-surface">Overview</h1>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1">Real-time operational metrics and AI agent performance.</p>
+</div>
+<div class="hidden lg:flex items-center gap-2 text-outline font-label-md text-label-md">
+<span class="material-symbols-outlined text-[16px]">calendar_today</span>
+                    Today, Oct 24
+                </div>
+</div>
+<!-- KPI Cards Row -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-stack-gap">
+<!-- Card 1 -->
+<div class="glass-card rounded-xl p-4 flex flex-col gap-2 transition-all duration-200">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Total Calls Today</span>
+<span class="material-symbols-outlined text-outline text-[20px]">phone_in_talk</span>
+</div>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="font-display-lg text-display-lg text-on-surface">482</span>
+</div>
+<div class="flex items-center gap-1 text-secondary font-label-md text-label-md bg-secondary/10 w-fit px-2 py-0.5 rounded-full mt-auto">
+<span class="material-symbols-outlined text-[14px]">trending_up</span>
+                        up 12%
+                    </div>
+</div>
+<!-- Card 2 -->
+<div class="glass-card rounded-xl p-4 flex flex-col gap-2 transition-all duration-200">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Goal Completion</span>
+<span class="material-symbols-outlined text-outline text-[20px]">task_alt</span>
+</div>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="font-display-lg text-display-lg text-on-surface">94.2%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5 mt-auto">
+<div class="bg-primary-container h-1.5 rounded-full" style="width: 94.2%"></div>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="glass-card rounded-xl p-4 flex flex-col gap-2 transition-all duration-200">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Avg Latency</span>
+<span class="material-symbols-outlined text-outline text-[20px]">timer</span>
+</div>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="font-display-lg text-display-lg text-on-surface">1.2s</span>
+</div>
+<div class="font-label-md text-label-md text-outline mt-auto">Optimal range (&lt;1.5s)</div>
+</div>
+<!-- Card 4 -->
+<div class="glass-card rounded-xl p-4 flex flex-col gap-2 transition-all duration-200">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Est. Cost (MTD)</span>
+<span class="material-symbols-outlined text-outline text-[20px]">payments</span>
+</div>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="font-display-lg text-display-lg text-on-surface font-mono-sm">₹14k</span>
+</div>
+<div class="font-label-md text-label-md text-outline mt-auto">Budget: ₹50k</div>
+</div>
+<!-- Card 5 -->
+<div class="glass-card rounded-xl p-4 flex flex-col gap-2 transition-all duration-200 sm:col-span-2 lg:col-span-1">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Active Agents</span>
+<span class="material-symbols-outlined text-outline text-[20px]">smart_toy</span>
+</div>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="font-display-lg text-display-lg text-on-surface">12 <span class="text-headline-md font-normal text-outline">/ 15</span></span>
+</div>
+<div class="flex -space-x-2 overflow-hidden mt-auto pt-1">
+<!-- Simulated agent avatars (dots) -->
+<div class="inline-block h-6 w-6 rounded-full bg-primary-container ring-2 ring-white flex items-center justify-center"><span class="material-symbols-outlined text-[12px] text-white">mic</span></div>
+<div class="inline-block h-6 w-6 rounded-full bg-secondary ring-2 ring-white flex items-center justify-center"><span class="material-symbols-outlined text-[12px] text-white">mic</span></div>
+<div class="inline-block h-6 w-6 rounded-full bg-tertiary ring-2 ring-white flex items-center justify-center"><span class="material-symbols-outlined text-[12px] text-white">mic</span></div>
+<div class="inline-block h-6 w-6 rounded-full bg-surface-container-high ring-2 ring-white flex items-center justify-center"><span class="font-label-md text-label-md text-on-surface">+9</span></div>
+</div>
+</div>
+</div>
+<!-- Bento Grid Layout for Main Content -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-stack-gap h-full">
+<!-- Left Column (Charts & Table) -->
+<div class="lg:col-span-2 flex flex-col gap-stack-gap">
+<!-- Charts Row -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-stack-gap">
+<!-- Volume Chart (Spans 2 columns) -->
+<div class="glass-card rounded-xl p-6 md:col-span-2 flex flex-col">
+<div class="flex justify-between items-center mb-6">
+<h2 class="font-headline-md text-headline-md text-on-surface">Call Volume (24h)</h2>
+<button class="text-outline hover:text-primary transition-colors"><span class="material-symbols-outlined">more_vert</span></button>
+</div>
+<!-- Placeholder for line chart -->
+<div class="flex-1 min-h-[200px] relative w-full flex items-end justify-between bar-chart-bg px-2 pb-6 pt-4">
+<!-- Y Axis Labels -->
+<div class="absolute left-0 top-0 h-full flex flex-col justify-between text-outline font-mono-sm text-[10px] pb-6">
+<span>100</span><span>75</span><span>50</span><span>25</span><span>0</span>
+</div>
+<!-- Simulated Line/Area Chart using SVG for lightness -->
+<svg class="absolute inset-0 w-full h-full pl-6 pb-6 pt-4" preserveaspectratio="none" viewbox="0 0 100 100">
+<defs>
+<lineargradient id="chartGradient" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="#4F46E5" stop-opacity="0.3"></stop>
+<stop offset="100%" stop-color="#4F46E5" stop-opacity="0.0"></stop>
+</lineargradient>
+</defs>
+<path d="M0,80 Q10,70 20,85 T40,60 T60,40 T80,50 T100,20 L100,100 L0,100 Z" fill="url(#chartGradient)"></path>
+<path d="M0,80 Q10,70 20,85 T40,60 T60,40 T80,50 T100,20" fill="none" stroke="#4F46E5" stroke-linejoin="round" stroke-width="2"></path>
+<!-- Current Data Point -->
+<circle cx="80" cy="50" fill="#ffffff" r="3" stroke="#4F46E5" stroke-width="2"></circle>
+</svg>
+<!-- X Axis Labels -->
+<div class="absolute bottom-0 left-6 right-0 flex justify-between text-outline font-mono-sm text-[10px] pt-2">
+<span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>Now</span>
+</div>
+</div>
+</div>
+<!-- Outcomes Donut Chart -->
+<div class="glass-card rounded-xl p-6 flex flex-col">
+<div class="flex justify-between items-center mb-2">
+<h2 class="font-headline-md text-headline-md text-on-surface">Outcomes</h2>
+</div>
+<div class="flex-1 flex flex-col items-center justify-center relative min-h-[160px]">
+<!-- Simulated Donut using conic-gradient -->
+<div class="w-32 h-32 rounded-full flex items-center justify-center relative" style="background: conic-gradient(#4F46E5 0% 75%, #89f5e7 75% 87%, #ba1a1a 87% 92%, #c7c4d8 92% 100%);">
+<div class="w-24 h-24 bg-surface-container-lowest rounded-full flex items-center justify-center shadow-inner z-10 flex-col">
+<span class="font-display-lg text-[24px] font-bold text-on-surface leading-none">75%</span>
+<span class="font-label-md text-label-md text-outline text-[10px]">Handled</span>
+</div>
+</div>
+</div>
+<!-- Legend -->
+<div class="grid grid-cols-2 gap-2 mt-4">
+<div class="flex items-center gap-1.5 font-label-md text-[11px] text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-primary-container"></span> Handled (75%)</div>
+<div class="flex items-center gap-1.5 font-label-md text-[11px] text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-secondary-fixed"></span> Transferred (12%)</div>
+<div class="flex items-center gap-1.5 font-label-md text-[11px] text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-error"></span> Failed (5%)</div>
+<div class="flex items-center gap-1.5 font-label-md text-[11px] text-on-surface-variant"><span class="w-2 h-2 rounded-full bg-outline-variant"></span> Abandoned (8%)</div>
+</div>
+</div>
+</div>
+<!-- Recent Calls Table -->
+<div class="glass-card rounded-xl flex flex-col flex-1 overflow-hidden">
+<div class="p-4 border-b border-outline-variant/50 flex justify-between items-center bg-surface-bright/50">
+<h2 class="font-headline-md text-headline-md text-on-surface">Recent Calls</h2>
+<button class="text-primary font-label-md text-label-md hover:underline">View All</button>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="font-label-md text-label-md text-outline border-b border-outline-variant/30">
+<th class="px-4 py-3 font-medium">Caller</th>
+<th class="px-4 py-3 font-medium">Agent</th>
+<th class="px-4 py-3 font-medium">Duration</th>
+<th class="px-4 py-3 font-medium">Outcome</th>
+<th class="px-4 py-3 font-medium">Cost</th>
+<th class="px-4 py-3 font-medium">Time</th>
+<th class="px-4 py-3 font-medium w-10"></th>
+</tr>
+</thead>
+<tbody class="font-body-md text-body-md text-on-surface divide-y divide-outline-variant/20">
+<!-- Row 1 -->
+<tr class="hover:bg-surface-container-low transition-colors group">
+<td class="px-4 py-3 font-mono-sm">+91 98*** **342</td>
+<td class="px-4 py-3">Appointment Bot</td>
+<td class="px-4 py-3">02:14</td>
+<td class="px-4 py-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-secondary/10 text-secondary border border-secondary/20">
+                                                Handled
+                                            </span>
+</td>
+<td class="px-4 py-3 font-mono-sm">₹4.20</td>
+<td class="px-4 py-3 text-outline text-sm">10:42 AM</td>
+<td class="px-4 py-3 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="text-primary hover:bg-primary/10 p-1 rounded"><span class="material-symbols-outlined text-[18px]">play_circle</span></button>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-surface-container-low transition-colors group">
+<td class="px-4 py-3 font-mono-sm">+91 87*** **119</td>
+<td class="px-4 py-3">Billing Assistant</td>
+<td class="px-4 py-3">05:30</td>
+<td class="px-4 py-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-tertiary-container/20 text-tertiary border border-tertiary/20">
+                                                Transferred
+                                            </span>
+</td>
+<td class="px-4 py-3 font-mono-sm">₹11.00</td>
+<td class="px-4 py-3 text-outline text-sm">10:38 AM</td>
+<td class="px-4 py-3 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="text-primary hover:bg-primary/10 p-1 rounded"><span class="material-symbols-outlined text-[18px]">play_circle</span></button>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-surface-container-low transition-colors group">
+<td class="px-4 py-3 font-mono-sm">+91 76*** **884</td>
+<td class="px-4 py-3">General Inquiry</td>
+<td class="px-4 py-3">00:12</td>
+<td class="px-4 py-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-error/10 text-error border border-error/20">
+                                                Failed
+                                            </span>
+</td>
+<td class="px-4 py-3 font-mono-sm">₹0.40</td>
+<td class="px-4 py-3 text-outline text-sm">10:31 AM</td>
+<td class="px-4 py-3 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="text-primary hover:bg-primary/10 p-1 rounded"><span class="material-symbols-outlined text-[18px]">play_circle</span></button>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-container-low transition-colors group">
+<td class="px-4 py-3 font-mono-sm">+91 99*** **001</td>
+<td class="px-4 py-3">Appointment Bot</td>
+<td class="px-4 py-3">01:45</td>
+<td class="px-4 py-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-secondary/10 text-secondary border border-secondary/20">
+                                                Handled
+                                            </span>
+</td>
+<td class="px-4 py-3 font-mono-sm">₹3.50</td>
+<td class="px-4 py-3 text-outline text-sm">10:15 AM</td>
+<td class="px-4 py-3 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="text-primary hover:bg-primary/10 p-1 rounded"><span class="material-symbols-outlined text-[18px]">play_circle</span></button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<!-- Right Sidebar (Activity Feed) -->
+<div class="glass-card rounded-xl p-5 flex flex-col h-full relative overflow-hidden">
+<!-- Subtle background decoration -->
+<div class="absolute top-0 right-0 w-32 h-32 bg-primary-container/5 rounded-bl-full -z-10 pointer-events-none"></div>
+<div class="flex justify-between items-center mb-6">
+<h2 class="font-headline-md text-headline-md text-on-surface">Recent Activity</h2>
+<button class="text-outline hover:text-primary transition-colors"><span class="material-symbols-outlined">filter_list</span></button>
+</div>
+<!-- Activity List -->
+<div class="flex-1 overflow-y-auto pr-2 space-y-6">
+<!-- Item 1 -->
+<div class="relative flex gap-4">
+<div class="absolute left-[15px] top-8 bottom-[-24px] w-px bg-outline-variant/40"></div>
+<div class="relative z-10 w-8 h-8 rounded-full bg-primary-container/10 flex items-center justify-center shrink-0 border border-primary-container/20">
+<span class="material-symbols-outlined text-primary text-[16px]">menu_book</span>
+</div>
+<div class="flex-1 pt-1">
+<p class="font-body-md text-body-md text-on-surface"><span class="font-medium">Agent Rahul</span> updated Knowledge Base</p>
+<p class="font-label-md text-label-md text-outline mt-0.5">Added 'Diwali Holiday Schedule' doc</p>
+<span class="font-label-md text-[11px] text-outline mt-1 block">10 mins ago</span>
+</div>
+</div>
+<!-- Item 2 -->
+<div class="relative flex gap-4">
+<div class="absolute left-[15px] top-8 bottom-[-24px] w-px bg-outline-variant/40"></div>
+<div class="relative z-10 w-8 h-8 rounded-full bg-secondary/10 flex items-center justify-center shrink-0 border border-secondary/20">
+<span class="material-symbols-outlined text-secondary text-[16px]">record_voice_over</span>
+</div>
+<div class="flex-1 pt-1">
+<p class="font-body-md text-body-md text-on-surface">New Call recorded</p>
+<p class="font-label-md text-label-md text-outline mt-0.5">Appointment Bot successfully handled booking for Patient ID #8892</p>
+<span class="font-label-md text-[11px] text-outline mt-1 block">42 mins ago</span>
+</div>
+</div>
+<!-- Item 3 -->
+<div class="relative flex gap-4">
+<div class="absolute left-[15px] top-8 bottom-[-24px] w-px bg-outline-variant/40"></div>
+<div class="relative z-10 w-8 h-8 rounded-full bg-error/10 flex items-center justify-center shrink-0 border border-error/20">
+<span class="material-symbols-outlined text-error text-[16px]">warning</span>
+</div>
+<div class="flex-1 pt-1">
+<p class="font-body-md text-body-md text-on-surface">Budget threshold warning</p>
+<p class="font-label-md text-label-md text-outline mt-0.5">Monthly estimated cost has exceeded 25% of total budget.</p>
+<span class="font-label-md text-[11px] text-outline mt-1 block">2 hours ago</span>
+</div>
+</div>
+<!-- Item 4 -->
+<div class="relative flex gap-4">
+<div class="relative z-10 w-8 h-8 rounded-full bg-tertiary-container/10 flex items-center justify-center shrink-0 border border-tertiary-container/20">
+<span class="material-symbols-outlined text-tertiary text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 pt-1">
+<p class="font-body-md text-body-md text-on-surface">New Agent deployed</p>
+<p class="font-label-md text-label-md text-outline mt-0.5">'Post-Op Follow Up V2' published to production</p>
+<span class="font-label-md text-[11px] text-outline mt-1 block">Yesterday, 4:30 PM</span>
+</div>
+</div>
+</div>
+<!-- Secure Visual Cue for Sidebar -->
+<div class="mt-4 pt-4 border-t border-outline-variant/30 flex items-center gap-2 text-outline">
+<span class="material-symbols-outlined text-[16px]">lock</span>
+<span class="font-label-md text-[11px]">PHI Masking Active. Logs are secured.</span>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

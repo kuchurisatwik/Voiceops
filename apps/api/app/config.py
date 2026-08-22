@@ -1,0 +1,79 @@
+"""Application configuration.
+
+All settings are read from environment variables (prefixed ``APP_``). In staging
+and production these are injected from AWS Secrets Manager; the code is identical
+across environments. Secrets never live in source control.
+"""
+from functools import lru_cache
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The placeholder key that must never be used outside local development.
+_INSECURE_DEFAULT_KEY = "insecure-dev-key-change-me"
+# Minimum key length for HMAC-SHA256 (RFC 7518 §3.2 recommends >= 32 bytes).
+_MIN_SECRET_BYTES = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="APP_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    secret_key: str = _INSECURE_DEFAULT_KEY
+    access_token_ttl_minutes: int = 60
+    # Runtime connection: the NON-SUPERUSER app role, so RLS policies are enforced.
+    database_url: str = "postgresql+psycopg2://voiceops_app:voiceops_app_local_dev@localhost:5432/voiceops"
+    # Migration connection: the admin/owner role that creates schema (RLS is not
+    # enforced for the owner during DDL). Falls back to database_url if unset.
+    migration_database_url: str | None = None
+    environment: str = "local"
+
+    @property
+    def effective_migration_url(self) -> str:
+        return self.migration_database_url or self.database_url
+
+    # JWT algorithm is fixed; not configurable via env to avoid downgrade risks.
+    jwt_algorithm: str = "HS256"
+
+    # Shared secret the realtime runtime uses to HMAC-sign durable call events
+    # posted to /internal/events. In prod, from Secrets Manager.
+    internal_event_secret: str = "insecure-dev-event-secret-change-me"
+    # Secret used to sign short-TTL recording download URLs (local provider).
+    recording_url_secret: str = "insecure-dev-recording-secret-change-me"
+    # Default recording retention (decision Q-007).
+    recording_retention_days: int = 90
+    # Public base URL used when minting signed recording URLs.
+    public_base_url: str = "http://localhost:8000"
+
+    @property
+    def is_production_like(self) -> bool:
+        """True for any deployed environment (anything other than local dev/test)."""
+        return self.environment.lower() not in {"local", "test"}
+
+    @model_validator(mode="after")
+    def _reject_weak_secret_outside_local(self) -> "Settings":
+        """CR-2 / G-2: refuse to boot in a deployed environment with a weak or
+        default signing secret. A forgeable token would allow full cross-tenant
+        compromise, so this fails closed rather than starting insecurely."""
+        if self.is_production_like:
+            if self.secret_key == _INSECURE_DEFAULT_KEY:
+                raise ValueError(
+                    "APP_SECRET_KEY is still the insecure default in a non-local "
+                    "environment. Set a strong key (python -c \"import secrets; "
+                    'print(secrets.token_urlsafe(48))").'
+                )
+            if len(self.secret_key.encode("utf-8")) < _MIN_SECRET_BYTES:
+                raise ValueError(
+                    f"APP_SECRET_KEY must be at least {_MIN_SECRET_BYTES} bytes in a "
+                    "non-local environment (RFC 7518 §3.2)."
+                )
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

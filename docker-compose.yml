@@ -1,0 +1,35 @@
+# Local development infrastructure for VoiceOps Phase 0.
+# Postgres ships with the pgvector extension pre-installed (used from Phase 3).
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: voiceops-postgres
+    environment:
+      POSTGRES_USER: voiceops
+      POSTGRES_PASSWORD: voiceops_local_dev
+      POSTGRES_DB: voiceops
+    ports:
+      - "5432:5432"
+    volumes:
+      - voiceops_pgdata:/var/lib/postgresql/data
+      # Creates the non-superuser app role on first init (required for RLS).
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voiceops"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: voiceops-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  voiceops_pgdata:

@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>VoiceOps - Knowledge Base</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-secondary-fixed": "#00201d",
+                        "on-error": "#ffffff",
+                        "surface-container-lowest": "#ffffff",
+                        "surface-variant": "#d3e4fe",
+                        "inverse-on-surface": "#eaf1ff",
+                        "secondary-fixed-dim": "#6bd8cb",
+                        "on-tertiary-fixed": "#07006c",
+                        "tertiary": "#3130c0",
+                        "surface-container-high": "#dce9ff",
+                        "primary-fixed": "#e2dfff",
+                        "tertiary-container": "#4b4dd8",
+                        "tertiary-fixed-dim": "#c0c1ff",
+                        "primary": "#3525cd",
+                        "secondary-container": "#86f2e4",
+                        "tertiary-fixed": "#e1e0ff",
+                        "surface-container-low": "#eff4ff",
+                        "surface-dim": "#cbdbf5",
+                        "on-secondary-fixed-variant": "#005049",
+                        "on-tertiary-container": "#d9d8ff",
+                        "error-container": "#ffdad6",
+                        "outline": "#777587",
+                        "inverse-primary": "#c3c0ff",
+                        "surface-container-highest": "#d3e4fe",
+                        "on-primary-fixed": "#0f0069",
+                        "on-primary-fixed-variant": "#3323cc",
+                        "secondary-fixed": "#89f5e7",
+                        "error": "#ba1a1a",
+                        "outline-variant": "#c7c4d8",
+                        "on-primary": "#ffffff",
+                        "on-tertiary-fixed-variant": "#2f2ebe",
+                        "primary-container": "#4f46e5",
+                        "on-background": "#0b1c30",
+                        "surface-bright": "#f8f9ff",
+                        "on-error-container": "#93000a",
+                        "surface-tint": "#4d44e3",
+                        "on-tertiary": "#ffffff",
+                        "on-surface-variant": "#464555",
+                        "on-secondary-container": "#006f66",
+                        "secondary": "#006a61",
+                        "surface": "#f8f9ff",
+                        "background": "#f8f9ff",
+                        "on-primary-container": "#dad7ff",
+                        "inverse-surface": "#213145",
+                        "primary-fixed-dim": "#c3c0ff",
+                        "on-surface": "#0b1c30",
+                        "on-secondary": "#ffffff",
+                        "surface-container": "#e5eeff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "sidebar-width": "280px",
+                        "container-padding": "24px",
+                        "section-margin": "32px",
+                        "unit": "4px",
+                        "stack-gap": "16px"
+                    },
+                    "fontFamily": {
+                        "mono-sm": ["jetbrainsMono"],
+                        "body-lg": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "label-md": ["Inter"],
+                        "body-md": ["Inter"]
+                    },
+                    "fontSize": {
+                        "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+                    }
+                },
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased overflow-hidden flex h-screen">
+<!-- SideNavBar -->
+<nav class="hidden md:flex bg-surface text-on-surface-variant font-body-md fixed left-0 top-0 h-full w-sidebar-width flex-col border-r border-outline-variant z-50">
+<!-- Header -->
+<div class="flex items-center gap-3 p-4 border-b border-outline-variant">
+<div class="w-10 h-10 rounded-lg bg-primary-container text-on-primary flex items-center justify-center overflow-hidden shrink-0">
+<img alt="Clinic Logo" class="w-full h-full object-cover" data-alt="A modern, minimalist logo for a medical clinic featuring a subtle cross and abstract AI nodes. The logo should use a sophisticated corporate aesthetic with crisp lines, set against an indigo and deep blue palette. Clean, professional lighting conveying trust and technological advancement." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAb0unhU7cdE4D5NtDrXPof-AMX51MYbhIfjyr-TzvnKnOmYrhxs8ppYfzfjzqmvghlm8AF47lg__uY3dsVihjN8ih0yjCRRNP7gwtR_nCN_kJVrUDmLef3vFrTIvBmMNugo9cDLiIvYrFBNLuhvKNpbsS5ANJAqClN3Q6pZNOkRAPMTZg4txZeJ1teqb3rGhDhvQt-uBYSq3RIMybL9agnEFq6-1WxModn3L7jjWYGw1Qa9BLFp4ga"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="font-headline-lg text-headline-lg text-primary truncate">VoiceOps</div>
+<div class="font-label-md text-label-md text-on-surface-variant truncate">City General Hospital</div>
+</div>
+<button class="shrink-0 p-1 rounded hover:bg-surface-container-high transition-colors">
+<span class="material-symbols-outlined text-outline">expand_more</span>
+</button>
+</div>
+<!-- Primary CTA -->
+<div class="p-4">
+<button class="w-full bg-primary-container text-on-primary font-label-md text-label-md rounded-lg py-2.5 px-4 flex items-center justify-center gap-2 hover:bg-primary transition-colors shadow-sm">
+<span class="material-symbols-outlined text-[18px]">add</span>
+                New Agent
+            </button>
+</div>
+<!-- Navigation Tabs -->
+<div class="flex-1 overflow-y-auto py-2">
+<ul class="space-y-1 px-3">
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="dashboard">dashboard</span>
+<span>Overview</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="robot_2">robot_2</span>
+<span>Agents</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="call">call</span>
+<span>Calls</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-primary font-bold border-r-4 border-primary bg-surface-container-low transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="auto_stories" data-weight="fill" style="font-variation-settings: 'FILL' 1;">auto_stories</span>
+<span>Knowledge</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="hub">hub</span>
+<span>Integrations</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="analytics">analytics</span>
+<span>Analytics</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="settings">settings</span>
+<span>Settings</span>
+</a>
+</li>
+</ul>
+</div>
+<!-- Footer Tabs -->
+<div class="mt-auto border-t border-outline-variant p-3">
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-md text-label-md" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="help">help</span>
+<span>Help Center</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-md text-label-md" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="contact_support">contact_support</span>
+<span>Support</span>
+</a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Main Content Area Wrapper -->
+<div class="flex-1 flex flex-col md:ml-sidebar-width w-full h-full relative">
+<!-- TopNavBar -->
+<header class="bg-surface border-b border-outline-variant flex justify-between items-center px-container-padding h-16 shrink-0 z-40 w-full">
+<div class="flex items-center gap-4 flex-1">
+<button class="md:hidden text-on-surface-variant hover:bg-surface-container-low p-2 rounded-full transition-colors">
+<span class="material-symbols-outlined">menu</span>
+</button>
+<div class="relative w-full max-w-md hidden md:block">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[20px]">search</span>
+<input class="w-full pl-10 pr-4 py-2 rounded-full border border-outline-variant bg-surface-bright focus:border-primary focus:ring-1 focus:ring-primary text-body-md font-body-md outline-none transition-shadow" placeholder="Search knowledge base..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="p-2 text-on-surface-variant hover:bg-surface-container-low rounded-full transition-colors relative">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 bg-error rounded-full"></span>
+</button>
+<button class="p-2 text-on-surface-variant hover:bg-surface-container-low rounded-full transition-colors">
+<span class="material-symbols-outlined" data-icon="help_outline">help_outline</span>
+</button>
+<div class="w-8 h-8 rounded-full ml-2 overflow-hidden border border-outline-variant cursor-pointer">
+<img alt="User Profile" class="w-full h-full object-cover" data-alt="A professional headshot of a female clinic manager in her mid-30s, looking approachable and competent. She has warm lighting on her face, with a softly blurred modern office background. High quality, corporate style photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAsNtfZls5nuEGGcZHbSCSdpIquGEOK8dVxOPqJo-HQe47xdLFk24UhCKyqC4IYekURozG_LM28TO1RFlNarhA4UL1YZXA3ydieVktjB9dY42icsDC-SPwdDSisqjfWFbFLU4Nv_yR0Jxw2CMdxFcu9WvZB5s8Um3RquoLke0Tnd7RqJvrhKnNLlwOQSO9501gd4JZeR8q8wlcSrMaIlOKyQkG4ba5VvvNnxNmafyAMcebNtH9v746z"/>
+</div>
+</div>
+</header>
+<!-- Page Content -->
+<main class="flex-1 overflow-y-auto p-container-padding bg-background relative z-0">
+<div class="max-w-7xl mx-auto space-y-section-margin">
+<!-- Page Header -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+<div>
+<h1 class="font-display-lg text-display-lg text-on-background">Knowledge Base</h1>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1">Manage documents and web sources used by your AI agents.</p>
+</div>
+<button class="bg-primary-container text-on-primary hover:bg-primary font-label-md text-label-md py-2 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-colors shrink-0" onclick="document.getElementById('upload-modal').classList.remove('hidden')">
+<span class="material-symbols-outlined text-[18px]">upload_file</span>
+                        Upload Source
+                    </button>
+</div>
+<!-- Bento Grid Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+<!-- Main Knowledge Table (Spans 2 cols on lg) -->
+<div class="lg:col-span-2 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col h-[600px]">
+<div class="p-4 border-b border-outline-variant flex justify-between items-center bg-surface-bright shrink-0">
+<h2 class="font-headline-md text-headline-md text-on-background flex items-center gap-2">
+<span class="material-symbols-outlined text-outline">description</span>
+                                Uploaded Documents
+                            </h2>
+<div class="flex items-center gap-2">
+<span class="font-label-md text-label-md text-on-surface-variant">4 Sources</span>
+</div>
+</div>
+<div class="flex-1 overflow-auto">
+<table class="w-full text-left border-collapse">
+<thead class="sticky top-0 bg-surface-container-lowest z-10 border-b border-outline-variant">
+<tr class="font-label-md text-label-md text-outline">
+<th class="py-3 px-4 font-medium">Name</th>
+<th class="py-3 px-4 font-medium">Type</th>
+<th class="py-3 px-4 font-medium">Status</th>
+<th class="py-3 px-4 font-medium hidden sm:table-cell">Chunks</th>
+<th class="py-3 px-4 font-medium text-right">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant font-body-md text-body-md">
+<!-- Row 1: Ready -->
+<tr class="hover:bg-surface-container-low transition-colors group cursor-pointer border-transparent hover:border-primary/20">
+<td class="py-4 px-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+</div>
+<div>
+<div class="font-medium text-on-background">Clinic_Protocols_2024.pdf</div>
+<div class="text-[12px] text-on-surface-variant">2.4 MB • Updated Oct 12</div>
+</div>
+</div>
+</td>
+<td class="py-4 px-4 text-on-surface-variant">PDF Document</td>
+<td class="py-4 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-secondary-container/20 text-secondary font-label-md text-label-md border border-secondary-container/30">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                                                Ready
+                                            </span>
+</td>
+<td class="py-4 px-4 text-on-surface-variant hidden sm:table-cell">142</td>
+<td class="py-4 px-4 text-right opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-high rounded transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+<button class="p-1.5 text-on-surface-variant hover:text-error hover:bg-error-container/50 rounded transition-colors"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+</td>
+</tr>
+<!-- Row 2: Processing -->
+<tr class="hover:bg-surface-container-low transition-colors group cursor-pointer border-transparent hover:border-primary/20">
+<td class="py-4 px-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">language</span>
+</div>
+<div>
+<div class="font-medium text-on-background">FAQ Web Scrape</div>
+<div class="text-[12px] text-on-surface-variant">hospital.com/faq • Today</div>
+</div>
+</div>
+</td>
+<td class="py-4 px-4 text-on-surface-variant">Web URL</td>
+<td class="py-4 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-surface-variant text-primary font-label-md text-label-md border border-surface-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+                                                Processing
+                                            </span>
+</td>
+<td class="py-4 px-4 text-on-surface-variant hidden sm:table-cell">--</td>
+<td class="py-4 px-4 text-right opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-high rounded transition-colors"><span class="material-symbols-outlined text-[18px]">refresh</span></button>
+</td>
+</tr>
+<!-- Row 3: Error -->
+<tr class="hover:bg-surface-container-low transition-colors group border-transparent hover:border-primary/20 relative">
+<td class="py-4 px-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">text_snippet</span>
+</div>
+<div>
+<div class="font-medium text-on-background">Doctor_Schedules_Q4.txt</div>
+<div class="text-[12px] text-on-surface-variant">12 KB • Yesterday</div>
+</div>
+</div>
+</td>
+<td class="py-4 px-4 text-on-surface-variant">Text File</td>
+<td class="py-4 px-4 relative">
+<button class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-error-container/30 text-error font-label-md text-label-md border border-error-container cursor-pointer hover:bg-error-container/50 transition-colors" onclick="toggleErrorDetails(this)">
+<span class="material-symbols-outlined text-[14px]">error</span>
+                                                Error
+                                            </button>
+<!-- Error Details Tooltip/Card -->
+<div class="hidden absolute left-4 top-full mt-2 w-64 bg-surface-container-lowest border border-error/20 rounded-lg shadow-lg p-3 z-20">
+<div class="flex items-start gap-2">
+<span class="material-symbols-outlined text-error text-[16px] mt-0.5">warning</span>
+<div>
+<div class="font-label-md text-label-md text-on-background">Ingestion Failed</div>
+<div class="text-[12px] text-on-surface-variant mt-1">File corrupted or contains unsupported character encoding. Please convert to UTF-8 and re-upload.</div>
+</div>
+</div>
+</div>
+</td>
+<td class="py-4 px-4 text-on-surface-variant hidden sm:table-cell">0</td>
+<td class="py-4 px-4 text-right opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-1.5 text-on-surface-variant hover:text-error hover:bg-error-container/50 rounded transition-colors"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+</td>
+</tr>
+<!-- Row 4: Ready -->
+<tr class="hover:bg-surface-container-low transition-colors group cursor-pointer border-transparent hover:border-primary/20">
+<td class="py-4 px-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+</div>
+<div>
+<div class="font-medium text-on-background">Insurance_Billing_Guide.pdf</div>
+<div class="text-[12px] text-on-surface-variant">5.1 MB • Oct 10</div>
+</div>
+</div>
+</td>
+<td class="py-4 px-4 text-on-surface-variant">PDF Document</td>
+<td class="py-4 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-secondary-container/20 text-secondary font-label-md text-label-md border border-secondary-container/30">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                                                Ready
+                                            </span>
+</td>
+<td class="py-4 px-4 text-on-surface-variant hidden sm:table-cell">315</td>
+<td class="py-4 px-4 text-right opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-high rounded transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+<button class="p-1.5 text-on-surface-variant hover:text-error hover:bg-error-container/50 rounded transition-colors"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- Retrieval Test Panel (Spans 1 col on lg) -->
+<div class="lg:col-span-1 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.02)] overflow-hidden flex flex-col h-[600px]">
+<div class="p-4 border-b border-outline-variant bg-surface-bright shrink-0">
+<h2 class="font-headline-md text-headline-md text-on-background flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">psychology</span>
+                                Test Retrieval
+                            </h2>
+<p class="font-body-md text-[13px] text-on-surface-variant mt-1">Verify how the AI retrieves info from your sources.</p>
+</div>
+<div class="p-4 border-b border-outline-variant shrink-0 bg-surface-bright/50">
+<label class="block font-label-md text-label-md text-on-background mb-2">Query</label>
+<div class="relative">
+<input class="w-full pl-3 pr-10 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary text-body-md font-body-md outline-none" placeholder="e.g., 'What are the clinic hours?'" type="text"/>
+<button class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-primary hover:bg-surface-container-low rounded-full transition-colors flex items-center justify-center">
+<span class="material-symbols-outlined text-[18px]">send</span>
+</button>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto p-4 bg-surface-container-lowest">
+<div class="font-label-md text-label-md text-outline mb-3">Top Matching Chunks</div>
+<div class="space-y-3">
+<!-- Chunk Result 1 -->
+<div class="p-3 border border-outline-variant rounded-lg bg-surface-bright hover:border-primary/30 transition-colors">
+<div class="flex justify-between items-start mb-2">
+<div class="flex items-center gap-1.5 text-[12px] font-medium text-primary">
+<span class="material-symbols-outlined text-[14px]">picture_as_pdf</span>
+                                            Clinic_Protocols_2024.pdf
+                                        </div>
+<span class="text-[11px] px-1.5 py-0.5 rounded bg-surface-variant text-on-surface-variant font-mono">Score: 0.92</span>
+</div>
+<p class="text-[13px] text-on-surface-variant leading-relaxed font-body-md">
+                                        ...General operating hours for the outpatient clinic are from <span class="bg-secondary-container/30 text-on-secondary-container font-medium px-0.5 rounded">8:00 AM to 6:00 PM, Monday through Friday</span>. Weekend emergency services...
+                                    </p>
+</div>
+<!-- Chunk Result 2 -->
+<div class="p-3 border border-outline-variant rounded-lg bg-surface-bright hover:border-primary/30 transition-colors">
+<div class="flex justify-between items-start mb-2">
+<div class="flex items-center gap-1.5 text-[12px] font-medium text-primary">
+<span class="material-symbols-outlined text-[14px]">language</span>
+                                            FAQ Web Scrape
+                                        </div>
+<span class="text-[11px] px-1.5 py-0.5 rounded bg-surface-variant text-on-surface-variant font-mono">Score: 0.85</span>
+</div>
+<p class="text-[13px] text-on-surface-variant leading-relaxed font-body-md">
+                                        ...Patients should arrive 15 minutes prior to their scheduled appointment. The reception desk opens at <span class="bg-secondary-container/30 text-on-secondary-container font-medium px-0.5 rounded">7:45 AM</span> daily...
+                                    </p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Upload Modal (Hidden by default) -->
+<div class="hidden fixed inset-0 z-50 flex items-center justify-center" id="upload-modal">
+<!-- Backdrop -->
+<div class="absolute inset-0 bg-inverse-surface/40 backdrop-blur-sm" onclick="document.getElementById('upload-modal').classList.add('hidden')"></div>
+<!-- Modal Content -->
+<div class="relative bg-surface-container-lowest rounded-xl shadow-2xl w-full max-w-lg border border-outline-variant overflow-hidden flex flex-col max-h-[90vh]">
+<div class="px-6 py-4 border-b border-outline-variant flex justify-between items-center bg-surface-bright shrink-0">
+<h3 class="font-headline-md text-headline-md text-on-background">Upload Knowledge Source</h3>
+<button class="p-1 rounded-full text-outline hover:bg-surface-container-high hover:text-on-surface transition-colors" onclick="document.getElementById('upload-modal').classList.add('hidden')">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</div>
+<div class="p-6 overflow-y-auto flex-1">
+<!-- Dropzone -->
+<div class="border-2 border-dashed border-outline-variant rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest hover:bg-surface-container-low hover:border-primary/50 transition-colors cursor-pointer group">
+<div class="w-12 h-12 rounded-full bg-surface-variant flex items-center justify-center text-primary mb-3 group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[24px]">cloud_upload</span>
+</div>
+<div class="font-headline-md text-[16px] text-on-background mb-1">Click or drag files here</div>
+<div class="font-body-md text-[13px] text-on-surface-variant">Supports PDF, TXT, DOCX, CSV (Max 25MB)</div>
+</div>
+<!-- Web URL Alternative -->
+<div class="mt-4 flex items-center gap-3">
+<div class="h-px bg-outline-variant flex-1"></div>
+<span class="font-label-md text-[11px] text-outline uppercase tracking-wider">OR ADD URL</span>
+<div class="h-px bg-outline-variant flex-1"></div>
+</div>
+<div class="mt-4">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">link</span>
+<input class="w-full pl-9 pr-4 py-2.5 rounded-lg border border-outline-variant bg-surface focus:border-primary focus:ring-1 focus:ring-primary text-body-md outline-none" placeholder="https://example.com/docs" type="text"/>
+</div>
+</div>
+<!-- Mock File Upload List -->
+<div class="mt-6 space-y-3">
+<h4 class="font-label-md text-label-md text-on-background">Uploading Files</h4>
+<div class="p-3 border border-outline-variant rounded-lg bg-surface flex items-center gap-3">
+<span class="material-symbols-outlined text-outline">picture_as_pdf</span>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-center mb-1">
+<span class="font-label-md text-[13px] text-on-background truncate">New_Onboarding_Manual.pdf</span>
+<span class="font-mono-sm text-[11px] text-on-surface-variant">64%</span>
+</div>
+<div class="w-full bg-surface-variant rounded-full h-1.5 overflow-hidden">
+<div class="bg-primary h-1.5 rounded-full" style="width: 64%"></div>
+</div>
+</div>
+<button class="p-1 text-outline hover:text-error transition-colors"><span class="material-symbols-outlined text-[18px]">close</span></button>
+</div>
+</div>
+</div>
+<div class="px-6 py-4 border-t border-outline-variant bg-surface-bright flex justify-end gap-3 shrink-0">
+<button class="px-4 py-2 rounded-lg font-label-md text-label-md text-on-surface-variant border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low transition-colors" onclick="document.getElementById('upload-modal').classList.add('hidden')">
+                    Cancel
+                </button>
+<button class="px-4 py-2 rounded-lg font-label-md text-label-md text-on-primary bg-primary-container hover:bg-primary transition-colors shadow-sm opacity-50 cursor-not-allowed">
+                    Upload &amp; Process
+                </button>
+</div>
+</div>
+</div>
+<script>
+        // Simple toggle for error details
+        function toggleErrorDetails(button) {
+            const detailsDiv = button.nextElementSibling;
+            const isHidden = detailsDiv.classList.contains('hidden');
+            
+            // Close all others first (optional)
+            document.querySelectorAll('.error-details').forEach(el => el.classList.add('hidden'));
+            
+            if (isHidden) {
+                detailsDiv.classList.remove('hidden');
+                detailsDiv.classList.add('error-details'); // marker class
+            } else {
+                detailsDiv.classList.add('hidden');
+                detailsDiv.classList.remove('error-details');
+            }
+        }
+
+        // Close dropdowns/tooltips clicking outside
+        document.addEventListener('click', function(event) {
+            const isClickInside = event.target.closest('td.relative');
+            if (!isClickInside) {
+                document.querySelectorAll('.error-details').forEach(el => el.classList.add('hidden'));
+            }
+        });
+    </script>
+</body></html>

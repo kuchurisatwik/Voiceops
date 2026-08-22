@@ -1,0 +1,138 @@
+"""Pydantic request/response schemas."""
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class SignupRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=200)
+    organization_name: str = Field(min_length=1, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    organization_id: str
+
+
+class AgentCreate(BaseModel):
+    # NOTE: no organization_id here — it is derived from the auth token, never the client.
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+
+
+class AgentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    name: str
+    description: str | None
+    status: str
+    current_version_id: str | None
+    created_at: datetime
+
+
+class AgentVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    agent_id: str
+    version: int
+    created_at: datetime
+
+
+# --- Phone numbers ----------------------------------------------------------
+
+class PhoneNumberCreate(BaseModel):
+    provider: str = Field(min_length=1, max_length=32)
+    number: str = Field(min_length=3, max_length=32)
+
+
+class PhoneNumberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    provider: str
+    number: str
+    agent_id: str | None
+    status: str
+    created_at: datetime
+
+
+# --- Agent deploy -----------------------------------------------------------
+
+class AgentDeployRequest(BaseModel):
+    phone_number_id: str
+    idempotency_key: str | None = None
+
+
+class AgentDeployResponse(BaseModel):
+    agent_id: str
+    version: int
+    status: str
+    phone_number_id: str
+
+
+# --- Calls ------------------------------------------------------------------
+
+class CallOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    agent_id: str | None
+    customer_id: str | None
+    direction: str
+    status: str
+    outcome: str | None
+    from_number: str | None
+    to_number: str | None
+    disclosure_played: bool
+    duration_ms: int | None
+    cost_estimate: float | None
+    created_at: datetime
+
+
+class TranscriptOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    call_id: str
+    language: str | None
+    status: str
+    segments_json: str | None
+
+
+class RecordingUrlOut(BaseModel):
+    recording_id: str
+    url: str
+    expires_in_seconds: int
+
+
+# --- Runtime event ingress --------------------------------------------------
+
+class RuntimeEvent(BaseModel):
+    """A durable call event published by the realtime runtime.
+
+    organization_id is trusted here because the request body is HMAC-signed by
+    the runtime with a shared secret (verified before this is processed).
+    """
+
+    organization_id: str
+    call_id: str
+    event_type: str
+    agent_id: str | None = None
+    from_number: str | None = None
+    to_number: str | None = None
+    direction: str = "inbound"
+    payload: dict | None = None
+    latency_ms: int | None = None
+    cost_estimate: float | None = None

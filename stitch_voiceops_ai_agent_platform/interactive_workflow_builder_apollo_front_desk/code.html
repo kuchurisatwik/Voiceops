@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Workflow Builder - VoiceOps</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-primary-fixed": "#0f0069",
+                      "primary": "#3525cd",
+                      "surface-dim": "#cbdbf5",
+                      "on-surface-variant": "#464555",
+                      "background": "#f8f9ff",
+                      "on-error": "#ffffff",
+                      "on-error-container": "#93000a",
+                      "on-tertiary-container": "#d9d8ff",
+                      "outline-variant": "#c7c4d8",
+                      "error": "#ba1a1a",
+                      "on-secondary-fixed": "#00201d",
+                      "surface-container-lowest": "#ffffff",
+                      "on-background": "#0b1c30",
+                      "surface-container-low": "#eff4ff",
+                      "inverse-surface": "#213145",
+                      "on-tertiary": "#ffffff",
+                      "surface-container": "#e5eeff",
+                      "secondary-fixed": "#89f5e7",
+                      "surface-container-highest": "#d3e4fe",
+                      "on-primary-fixed-variant": "#3323cc",
+                      "inverse-on-surface": "#eaf1ff",
+                      "primary-container": "#4f46e5",
+                      "tertiary-fixed": "#e1e0ff",
+                      "outline": "#777587",
+                      "surface": "#f8f9ff",
+                      "on-tertiary-fixed-variant": "#2f2ebe",
+                      "on-primary": "#ffffff",
+                      "surface-container-high": "#dce9ff",
+                      "secondary": "#006a61",
+                      "primary-fixed": "#e2dfff",
+                      "on-primary-container": "#dad7ff",
+                      "surface-tint": "#4d44e3",
+                      "on-secondary": "#ffffff",
+                      "on-secondary-container": "#006f66",
+                      "surface-variant": "#d3e4fe",
+                      "tertiary-container": "#4b4dd8",
+                      "on-surface": "#0b1c30",
+                      "primary-fixed-dim": "#c3c0ff",
+                      "secondary-container": "#86f2e4",
+                      "surface-bright": "#f8f9ff",
+                      "inverse-primary": "#c3c0ff",
+                      "tertiary-fixed-dim": "#c0c1ff",
+                      "error-container": "#ffdad6",
+                      "on-secondary-fixed-variant": "#005049",
+                      "tertiary": "#3130c0",
+                      "on-tertiary-fixed": "#07006c",
+                      "secondary-fixed-dim": "#6bd8cb"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "stack-gap": "16px",
+                      "section-margin": "32px",
+                      "sidebar-width": "280px",
+                      "unit": "4px",
+                      "container-padding": "24px"
+              },
+              "fontFamily": {
+                      "body-md": [
+                              "Inter"
+                      ],
+                      "mono-sm": [
+                              "jetbrainsMono"
+                      ],
+                      "headline-lg": [
+                              "Inter"
+                      ],
+                      "body-lg": [
+                              "Inter"
+                      ],
+                      "headline-md": [
+                              "Inter"
+                      ],
+                      "label-md": [
+                              "Inter"
+                      ],
+                      "display-lg": [
+                              "Inter"
+                      ]
+              },
+              "fontSize": {
+                      "body-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "mono-sm": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "letterSpacing": "-0.01em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-lg": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-md": [
+                              "20px",
+                              {
+                                      "lineHeight": "28px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "label-md": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "letterSpacing": "0.02em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "display-lg": [
+                              "36px",
+                              {
+                                      "lineHeight": "44px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ]
+              }
+            }
+          }
+        }
+    </script>
+<style>
+        .workflow-grid {
+            background-size: 24px 24px;
+            background-image: 
+                linear-gradient(to right, #e2e8f0 1px, transparent 1px),
+                linear-gradient(to bottom, #e2e8f0 1px, transparent 1px);
+        }
+        .node-connector {
+            stroke: #94a3b8;
+            stroke-width: 2;
+            fill: none;
+        }
+        .node-connector.active {
+            stroke: #4f46e5;
+        }
+        
+        /* New Animations and Transitions */
+        @keyframes flow-animation {
+            to { stroke-dashoffset: -20; }
+        }
+        .animated-connector {
+            stroke-dasharray: 6;
+            animation: flow-animation 1s linear infinite;
+        }
+        
+        @keyframes pulse-indigo {
+            0% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.4); }
+            70% { box-shadow: 0 0 0 10px rgba(79, 70, 229, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0); }
+        }
+        .pulse-start {
+            animation: pulse-indigo 2s infinite;
+        }
+
+        .library-node {
+            cursor: grab;
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .library-node:hover {
+            transform: scale(1.02);
+        }
+        .library-node:active {
+            cursor: grabbing;
+        }
+
+        .canvas-node {
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease;
+            cursor: pointer;
+        }
+        .canvas-node:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .canvas-node.selected {
+            border-color: #4f46e5 !important;
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2) !important;
+        }
+        
+        #properties-panel {
+            transition: margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        #properties-panel.closed {
+            margin-right: -320px;
+        }
+        
+        #canvas {
+            transform-origin: 0 0;
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md h-screen overflow-hidden flex">
+<!-- SideNavBar (Injected) -->
+<nav class="w-[280px] h-full fixed left-0 top-0 bg-surface-container-lowest shadow-sm flex flex-col gap-unit p-container-padding z-20">
+<!-- Brand Header -->
+<div class="flex items-center gap-3 mb-8">
+<div class="w-10 h-10 rounded-lg bg-primary-container flex items-center justify-center text-on-primary-container">
+<span class="material-symbols-outlined" data-icon="robot_2" data-weight="fill" style="font-variation-settings: 'FILL' 1;">robot_2</span>
+</div>
+<div>
+<h1 class="font-headline-md text-headline-md font-bold text-primary">VoiceOps</h1>
+<p class="font-label-md text-label-md text-on-surface-variant">Apollo Clinic</p>
+</div>
+</div>
+<!-- Navigation Links -->
+<div class="flex flex-col gap-2 flex-grow">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+<span class="font-body-md text-body-md">Overview</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-primary bg-primary-fixed/20 transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="support_agent">support_agent</span>
+<span class="font-body-md text-body-md font-medium">Agents</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="call">call</span>
+<span class="font-body-md text-body-md">Calls</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="menu_book">menu_book</span>
+<span class="font-body-md text-body-md">Knowledge</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="extension">extension</span>
+<span class="font-body-md text-body-md">Integrations</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="leaderboard">leaderboard</span>
+<span class="font-body-md text-body-md">Analytics</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-body-md text-body-md">Settings</span>
+</a>
+</div>
+<!-- Footer Links -->
+<div class="mt-auto pt-4 border-t border-outline-variant/30 flex flex-col gap-2">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="help">help</span>
+<span class="font-body-md text-body-md">Support</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined" data-icon="person">person</span>
+<span class="font-body-md text-body-md">Account</span>
+</a>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="ml-[280px] flex-1 flex flex-col h-full bg-background relative z-10">
+<!-- Header -->
+<header class="h-16 flex justify-between items-center px-6 border-b border-outline-variant/50 bg-surface-container-lowest z-10 shrink-0">
+<div class="flex items-center gap-4">
+<h2 class="font-headline-md text-headline-md font-semibold text-on-surface">Workflow Builder - Apollo Front Desk</h2>
+<span class="px-2.5 py-1 rounded-full bg-surface-variant text-primary font-label-md text-label-md">v2.4.0 (Draft)</span>
+</div>
+<div class="flex items-center gap-3">
+<button class="px-4 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md">Save Draft</button>
+<button class="px-4 py-2 rounded-lg bg-primary-container text-on-primary-container hover:bg-primary transition-colors font-label-md text-label-md flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]" data-icon="publish">publish</span>
+                    Publish Version
+                </button>
+</div>
+</header>
+<!-- Builder Workspace -->
+<div class="flex-1 flex overflow-hidden">
+<!-- Left Panel: Node Library -->
+<aside class="w-64 bg-surface-container-lowest border-r border-outline-variant/50 flex flex-col shrink-0 z-10">
+<div class="p-4 border-b border-outline-variant/50">
+<h3 class="font-body-lg text-body-lg font-medium text-on-surface">Node Library</h3>
+<p class="font-label-md text-label-md text-on-surface-variant mt-1">Drag to canvas</p>
+</div>
+<div class="p-4 flex flex-col gap-3 overflow-y-auto">
+<!-- Node Type: Greeting -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined" data-icon="waving_hand">waving_hand</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Greeting</span>
+</div>
+<!-- Node Type: Intent -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined" data-icon="psychology">psychology</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Intent</span>
+</div>
+<!-- Node Type: Logic/Branch -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-tertiary">
+<span class="material-symbols-outlined" data-icon="alt_route">alt_route</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Logic / Branch</span>
+</div>
+<!-- Node Type: FAQ -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined" data-icon="quiz">quiz</span>
+</div>
+<span class="font-body-md text-body-md font-medium">FAQ</span>
+</div>
+<!-- Node Type: Appointment Booking -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined" data-icon="calendar_month">calendar_month</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Booking</span>
+</div>
+<!-- Node Type: Human Transfer -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-error">
+<span class="material-symbols-outlined" data-icon="support_agent">support_agent</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Human Transfer</span>
+</div>
+<!-- Node Type: Outcome -->
+<div class="library-node p-3 rounded-lg border border-outline-variant bg-surface hover:border-primary/50 hover:shadow-sm flex items-center gap-3">
+<div class="w-8 h-8 rounded bg-surface-container flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="flag">flag</span>
+</div>
+<span class="font-body-md text-body-md font-medium">Outcome</span>
+</div>
+</div>
+</aside>
+<!-- Center Canvas -->
+<main class="flex-1 relative workflow-grid overflow-hidden" id="workspace">
+<!-- Canvas Controls -->
+<div class="absolute top-4 left-4 z-20 flex gap-2">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg flex items-center shadow-sm">
+<button class="p-2 hover:bg-surface-container transition-colors rounded-l-lg text-on-surface-variant" id="btn-zoom-out">
+<span class="material-symbols-outlined text-[20px]" data-icon="remove">remove</span>
+</button>
+<span class="px-2 font-mono-sm text-mono-sm text-on-surface" id="zoom-level">100%</span>
+<button class="p-2 hover:bg-surface-container transition-colors rounded-r-lg text-on-surface-variant" id="btn-zoom-in">
+<span class="material-symbols-outlined text-[20px]" data-icon="add">add</span>
+</button>
+</div>
+<button class="bg-surface-container-lowest border border-outline-variant rounded-lg p-2 shadow-sm hover:bg-surface-container transition-colors text-on-surface-variant">
+<span class="material-symbols-outlined text-[20px]" data-icon="center_focus_strong">center_focus_strong</span>
+</button>
+</div>
+<div class="absolute top-4 right-4 z-20 w-64">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3 top-2.5 text-outline text-[18px]" data-icon="search">search</span>
+<input class="w-full pl-9 pr-4 py-2 bg-surface-container-lowest border border-outline-variant rounded-lg text-body-md font-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary shadow-sm" placeholder="Search nodes..." type="text"/>
+</div>
+</div>
+<!-- Draggable/Zoomable Canvas Area -->
+<div class="absolute inset-0 w-full h-full" id="canvas" style="transform: scale(1) translate(0px, 0px);">
+<!-- SVG Connectors Area -->
+<svg class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: 1;">
+<!-- Start to Greeting -->
+<path class="node-connector animated-connector" d="M 250 80 Q 250 130, 250 180"></path>
+<!-- Greeting to Intent -->
+<path class="node-connector active animated-connector" d="M 250 260 Q 250 310, 250 360"></path>
+<!-- Intent to Branches -->
+<path class="node-connector animated-connector" d="M 250 440 Q 250 490, 100 540"></path>
+<path class="node-connector animated-connector" d="M 250 440 Q 250 490, 250 540"></path>
+<path class="node-connector animated-connector" d="M 250 440 Q 250 490, 400 540"></path>
+</svg>
+<!-- Nodes Container -->
+<div class="absolute inset-0 overflow-visible pt-[80px]" style="z-index: 2;">
+<div class="relative w-[800px] h-[800px] mx-auto flex flex-col items-center">
+<!-- START Node -->
+<div class="w-32 py-2 bg-surface-variant border border-outline-variant rounded-full flex items-center justify-center gap-2 mb-[60px] pulse-start">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-label-md text-label-md font-bold text-on-surface">START</span>
+</div>
+<!-- GREETING Node -->
+<div class="canvas-node w-64 bg-surface-container-lowest border border-outline-variant rounded-lg mb-[60px] overflow-hidden group">
+<div class="px-3 py-2 bg-surface flex items-center gap-2 border-b border-outline-variant/50">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="waving_hand">waving_hand</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface">Greeting</span>
+</div>
+<div class="p-3">
+<p class="font-body-md text-body-md text-on-surface-variant truncate">"Welcome to Apollo Clinic..."</p>
+</div>
+<!-- Output port -->
+<div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-surface-container-lowest border border-outline-variant rounded-full"></div>
+</div>
+<!-- INTENT Node (Selected state) -->
+<div class="canvas-node selected w-64 bg-surface-container-lowest border-2 border-outline-variant rounded-lg mb-[60px] overflow-visible relative">
+<!-- Input port -->
+<div class="absolute -top-2.5 left-1/2 -translate-x-1/2 w-4 h-4 bg-primary border-2 border-surface-container-lowest rounded-full"></div>
+<div class="px-3 py-2 bg-primary/10 flex items-center justify-between border-b border-primary/20">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="psychology">psychology</span>
+<span class="font-label-md text-label-md font-semibold text-primary">Intent Analysis</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="more_horiz">more_horiz</span>
+</div>
+<div class="p-3">
+<p class="font-body-md text-body-md text-on-surface-variant mb-2">"How can I help you today?"</p>
+<div class="flex gap-1 flex-wrap">
+<span class="px-2 py-0.5 rounded bg-surface-container text-[10px] font-medium text-on-surface-variant border border-outline-variant/30">3 Intents</span>
+</div>
+</div>
+<!-- Output ports (Branches) -->
+<div class="absolute -bottom-2 left-1/4 -translate-x-1/2 w-3 h-3 bg-surface-container-lowest border border-outline-variant rounded-full"></div>
+<div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3 h-3 bg-surface-container-lowest border border-outline-variant rounded-full"></div>
+<div class="absolute -bottom-2 left-3/4 -translate-x-1/2 w-3 h-3 bg-surface-container-lowest border border-outline-variant rounded-full"></div>
+</div>
+<!-- Branches Row -->
+<div class="flex gap-8 w-full justify-center">
+<!-- Branch 1: FAQ -->
+<div class="canvas-node w-48 bg-surface-container-lowest border border-outline-variant rounded-lg">
+<div class="px-3 py-2 bg-surface flex items-center gap-2 border-b border-outline-variant/50">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="quiz">quiz</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface">FAQ Handling</span>
+</div>
+<div class="p-3">
+<p class="font-mono-sm text-mono-sm text-on-surface-variant">Lookup KB</p>
+</div>
+</div>
+<!-- Branch 2: Booking -->
+<div class="canvas-node w-48 bg-surface-container-lowest border border-outline-variant rounded-lg">
+<div class="px-3 py-2 bg-surface flex items-center gap-2 border-b border-outline-variant/50">
+<span class="material-symbols-outlined text-[16px] text-secondary" data-icon="calendar_month">calendar_month</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface">Booking</span>
+</div>
+<div class="p-3">
+<p class="font-mono-sm text-mono-sm text-on-surface-variant">Check Schedule</p>
+</div>
+</div>
+<!-- Branch 3: Human -->
+<div class="canvas-node w-48 bg-surface-container-lowest border border-outline-variant rounded-lg">
+<div class="px-3 py-2 bg-surface flex items-center gap-2 border-b border-outline-variant/50">
+<span class="material-symbols-outlined text-[16px] text-error" data-icon="support_agent">support_agent</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface">Transfer</span>
+</div>
+<div class="p-3">
+<p class="font-mono-sm text-mono-sm text-on-surface-variant">Queue: Front Desk</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Right Panel: Properties -->
+<aside class="w-80 bg-surface-container-lowest border-l border-outline-variant/50 flex flex-col shrink-0 z-10 shadow-[-4px_0_12px_rgba(0,0,0,0.02)]" id="properties-panel">
+<div class="p-4 border-b border-outline-variant/50 flex justify-between items-center">
+<h3 class="font-body-lg text-body-lg font-medium text-on-surface">Properties</h3>
+<button class="text-on-surface-variant hover:text-on-surface" id="close-properties">
+<span class="material-symbols-outlined text-[20px]" data-icon="close">close</span>
+</button>
+</div>
+<div class="p-4 flex flex-col gap-6 overflow-y-auto">
+<!-- Node Info -->
+<div>
+<div class="flex items-center gap-2 mb-1">
+<span class="material-symbols-outlined text-[18px] text-primary" data-icon="psychology">psychology</span>
+<h4 class="font-headline-md text-body-lg font-semibold text-on-surface">Intent Analysis</h4>
+</div>
+<p class="font-mono-sm text-mono-sm text-outline">Node ID: int_7a9b2c</p>
+</div>
+<!-- Settings Form -->
+<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md font-medium text-on-surface">Prompt Text</label>
+<textarea class="w-full p-2 bg-surface border border-outline-variant rounded-lg text-body-md font-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary h-20 resize-none">How can I help you today?</textarea>
+</div>
+<div class="flex flex-col gap-1.5">
+<div class="flex justify-between items-center">
+<label class="font-label-md text-label-md font-medium text-on-surface">Confidence Threshold</label>
+<span class="font-mono-sm text-mono-sm text-primary">85%</span>
+</div>
+<input class="w-full h-1 bg-surface-container rounded-lg appearance-none cursor-pointer accent-primary" max="100" min="0" type="range" value="85"/>
+</div>
+<div class="flex flex-col gap-2 pt-2 border-t border-outline-variant/50">
+<div class="flex justify-between items-center mb-1">
+<label class="font-label-md text-label-md font-medium text-on-surface">Expected Intents (Branches)</label>
+<button class="text-primary hover:text-primary-container">
+<span class="material-symbols-outlined text-[18px]" data-icon="add_circle">add_circle</span>
+</button>
+</div>
+<!-- Intent List -->
+<div class="flex items-center justify-between p-2 rounded bg-surface border border-outline-variant/50">
+<span class="font-body-md text-body-md text-on-surface">FAQ Request</span>
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant cursor-pointer" data-icon="drag_indicator">drag_indicator</span>
+</div>
+<div class="flex items-center justify-between p-2 rounded bg-surface border border-outline-variant/50">
+<span class="font-body-md text-body-md text-on-surface">Book Appointment</span>
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant cursor-pointer" data-icon="drag_indicator">drag_indicator</span>
+</div>
+<div class="flex items-center justify-between p-2 rounded bg-surface border border-outline-variant/50">
+<span class="font-body-md text-body-md text-on-surface">Talk to Human</span>
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant cursor-pointer" data-icon="drag_indicator">drag_indicator</span>
+</div>
+</div>
+<div class="flex flex-col gap-1.5 pt-2 border-t border-outline-variant/50">
+<label class="font-label-md text-label-md font-medium text-on-surface">Fallback Action</label>
+<select class="w-full p-2 bg-surface border border-outline-variant rounded-lg text-body-md font-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option>Repeat Prompt</option>
+<option>Transfer to Human</option>
+<option>End Call</option>
+</select>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</div>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // Zoom functionality
+        let scale = 1;
+        const zoomIn = document.getElementById('btn-zoom-in');
+        const zoomOut = document.getElementById('btn-zoom-out');
+        const zoomLevel = document.getElementById('zoom-level');
+        const canvas = document.getElementById('canvas');
+
+        const updateTransform = () => {
+            canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+            zoomLevel.textContent = `${Math.round(scale * 100)}%`;
+        };
+
+        zoomIn.addEventListener('click', () => {
+            scale = Math.min(scale + 0.1, 2);
+            updateTransform();
+        });
+        zoomOut.addEventListener('click', () => {
+            scale = Math.max(scale - 0.1, 0.5);
+            updateTransform();
+        });
+
+        // Pan functionality
+        let isDragging = false;
+        let startX, startY;
+        let panX = 0, panY = 0;
+        const workspace = document.getElementById('workspace');
+
+        workspace.addEventListener('mousedown', (e) => {
+            if (e.target.closest('.canvas-node')) return; // Ignore if clicking a node
+            isDragging = true;
+            startX = e.clientX - panX;
+            startY = e.clientY - panY;
+            workspace.style.cursor = 'grabbing';
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            panX = e.clientX - startX;
+            panY = e.clientY - startY;
+            updateTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+            workspace.style.cursor = 'default';
+        });
+
+        // Node Selection & Properties Panel Toggle
+        const nodes = document.querySelectorAll('.canvas-node');
+        const panel = document.getElementById('properties-panel');
+        const closeBtn = document.getElementById('close-properties');
+
+        nodes.forEach(node => {
+            node.addEventListener('click', (e) => {
+                e.stopPropagation();
+                nodes.forEach(n => n.classList.remove('selected'));
+                node.classList.add('selected');
+                panel.classList.remove('closed');
+            });
+        });
+
+        closeBtn.addEventListener('click', () => {
+            panel.classList.add('closed');
+            nodes.forEach(n => n.classList.remove('selected'));
+        });
+        
+        // Clicking workspace background closes panel
+        workspace.addEventListener('click', (e) => {
+            if (!e.target.closest('.canvas-node') && !e.target.closest('#properties-panel')) {
+                panel.classList.add('closed');
+                nodes.forEach(n => n.classList.remove('selected'));
+            }
+        });
+    });
+</script>
+</body></html>

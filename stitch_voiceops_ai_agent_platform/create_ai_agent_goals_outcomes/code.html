@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>VoiceOps AI - Create Agent</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-secondary-container": "#006f66",
+                        "on-secondary-fixed": "#00201d",
+                        "on-surface": "#0b1c30",
+                        "surface-container": "#e5eeff",
+                        "error": "#ba1a1a",
+                        "surface-container-low": "#eff4ff",
+                        "secondary-container": "#86f2e4",
+                        "on-tertiary-container": "#d9d8ff",
+                        "surface-variant": "#d3e4fe",
+                        "tertiary": "#3130c0",
+                        "on-primary-fixed": "#0f0069",
+                        "on-tertiary": "#ffffff",
+                        "on-error": "#ffffff",
+                        "on-primary-fixed-variant": "#3323cc",
+                        "outline": "#777587",
+                        "primary": "#3525cd",
+                        "on-tertiary-fixed-variant": "#2f2ebe",
+                        "tertiary-fixed-dim": "#c0c1ff",
+                        "inverse-surface": "#213145",
+                        "surface-container-high": "#dce9ff",
+                        "on-error-container": "#93000a",
+                        "surface": "#f8f9ff",
+                        "inverse-on-surface": "#eaf1ff",
+                        "primary-container": "#4f46e5",
+                        "on-background": "#0b1c30",
+                        "tertiary-container": "#4b4dd8",
+                        "surface-dim": "#cbdbf5",
+                        "surface-bright": "#f8f9ff",
+                        "error-container": "#ffdad6",
+                        "surface-tint": "#4d44e3",
+                        "outline-variant": "#c7c4d8",
+                        "secondary-fixed": "#89f5e7",
+                        "on-primary": "#ffffff",
+                        "on-secondary": "#ffffff",
+                        "on-surface-variant": "#464555",
+                        "on-secondary-fixed-variant": "#005049",
+                        "tertiary-fixed": "#e1e0ff",
+                        "on-tertiary-fixed": "#07006c",
+                        "secondary": "#006a61",
+                        "background": "#f8f9ff",
+                        "secondary-fixed-dim": "#6bd8cb",
+                        "inverse-primary": "#c3c0ff",
+                        "surface-container-lowest": "#ffffff",
+                        "on-primary-container": "#dad7ff",
+                        "primary-fixed": "#e2dfff",
+                        "primary-fixed-dim": "#c3c0ff",
+                        "surface-container-highest": "#d3e4fe"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "sidebar-width": "280px",
+                        "container-padding": "24px",
+                        "section-margin": "32px",
+                        "unit": "4px",
+                        "stack-gap": "16px"
+                    },
+                    "fontFamily": {
+                        "display-lg": ["Inter"],
+                        "mono-sm": ["jetbrainsMono"],
+                        "label-md": ["Inter"],
+                        "body-md": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "body-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md h-screen w-screen overflow-hidden flex selection:bg-primary-container selection:text-on-primary-container">
+<!-- Left Wizard Stepper Sidebar (Fixed 280px) -->
+<aside class="w-sidebar-width h-full bg-surface-container-lowest border-r border-outline-variant flex flex-col flex-shrink-0 z-20 shadow-sm relative">
+<div class="px-container-padding py-8 flex flex-col h-full">
+<!-- Brand -->
+<div class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-3 mb-10">
+<div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center text-on-primary shadow-sm">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">record_voice_over</span>
+</div>
+                VoiceOps
+            </div>
+<!-- Stepper Navigation -->
+<nav class="flex-1 relative">
+<!-- Vertical connecting line -->
+<div class="absolute left-[11px] top-2 bottom-8 w-[2px] bg-surface-container-highest -z-10 rounded-full"></div>
+<div class="flex flex-col space-y-6">
+<!-- Step 1: Done -->
+<div class="flex items-start gap-4 group">
+<div class="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center flex-shrink-0 mt-1 shadow-sm">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-primary font-bold uppercase tracking-wider mb-0.5">Step 1</div>
+<div class="font-body-md text-body-md text-on-surface font-medium">Template or Blank</div>
+</div>
+</div>
+<!-- Step 2: Done -->
+<div class="flex items-start gap-4 group">
+<div class="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center flex-shrink-0 mt-1 shadow-sm">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-primary font-bold uppercase tracking-wider mb-0.5">Step 2</div>
+<div class="font-body-md text-body-md text-on-surface font-medium">Business Identity</div>
+</div>
+</div>
+<!-- Step 3: Active -->
+<div class="flex items-start gap-4">
+<div class="w-6 h-6 rounded-full bg-surface-container-lowest border-2 border-primary flex items-center justify-center flex-shrink-0 mt-1 ring-4 ring-primary/10 relative">
+<div class="w-2 h-2 rounded-full bg-primary"></div>
+</div>
+<div>
+<div class="font-label-md text-label-md text-primary font-bold uppercase tracking-wider mb-0.5">Step 3</div>
+<div class="font-body-md text-body-md text-primary font-bold">Goals &amp; Outcomes</div>
+</div>
+</div>
+<!-- Step 4: Pending -->
+<div class="flex items-start gap-4 opacity-50">
+<div class="w-6 h-6 rounded-full bg-surface-container-lowest border-2 border-outline-variant text-on-surface-variant flex items-center justify-center flex-shrink-0 mt-1">
+<span class="font-label-md text-label-md text-[10px] font-bold">4</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-on-surface-variant font-bold uppercase tracking-wider mb-0.5">Step 4</div>
+<div class="font-body-md text-body-md text-on-surface-variant font-medium">Behavior &amp; Rules</div>
+</div>
+</div>
+<!-- Step 5: Pending -->
+<div class="flex items-start gap-4 opacity-50">
+<div class="w-6 h-6 rounded-full bg-surface-container-lowest border-2 border-outline-variant text-on-surface-variant flex items-center justify-center flex-shrink-0 mt-1">
+<span class="font-label-md text-label-md text-[10px] font-bold">5</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-on-surface-variant font-bold uppercase tracking-wider mb-0.5">Step 5</div>
+<div class="font-body-md text-body-md text-on-surface-variant font-medium">Voice &amp; Language</div>
+</div>
+</div>
+<!-- Step 6: Pending -->
+<div class="flex items-start gap-4 opacity-50">
+<div class="w-6 h-6 rounded-full bg-surface-container-lowest border-2 border-outline-variant text-on-surface-variant flex items-center justify-center flex-shrink-0 mt-1">
+<span class="font-label-md text-label-md text-[10px] font-bold">6</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-on-surface-variant font-bold uppercase tracking-wider mb-0.5">Step 6</div>
+<div class="font-body-md text-body-md text-on-surface-variant font-medium">Knowledge &amp; Tools</div>
+</div>
+</div>
+<!-- Step 7: Pending -->
+<div class="flex items-start gap-4 opacity-50">
+<div class="w-6 h-6 rounded-full bg-surface-container-lowest border-2 border-outline-variant text-on-surface-variant flex items-center justify-center flex-shrink-0 mt-1">
+<span class="font-label-md text-label-md text-[10px] font-bold">7</span>
+</div>
+<div>
+<div class="font-label-md text-label-md text-on-surface-variant font-bold uppercase tracking-wider mb-0.5">Step 7</div>
+<div class="font-body-md text-body-md text-on-surface-variant font-medium">Review &amp; Deploy</div>
+</div>
+</div>
+</div>
+</nav>
+</div>
+</aside>
+<!-- Main Content Canvas -->
+<main class="flex-1 h-full relative overflow-y-auto pb-24">
+<!-- Top ambient decoration -->
+<div class="absolute top-0 left-0 right-0 h-64 bg-gradient-to-b from-surface-container/50 to-transparent pointer-events-none -z-10"></div>
+<div class="max-w-5xl mx-auto px-container-padding py-12 flex flex-col xl:flex-row gap-8">
+<!-- Left Primary Flow -->
+<div class="flex-1">
+<header class="mb-section-margin">
+<h1 class="font-display-lg text-display-lg text-on-surface mb-3">Define Agent Goals</h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">
+                        Select the primary objective for this voice agent. This shapes the core conversational model and determines which tools will be prioritized in the next steps.
+                    </p>
+</header>
+<!-- Goal Selection Grid (Bento style) -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-stack-gap">
+<!-- Option 1: Appointment Booking (Pre-selected for demo) -->
+<div class="goal-card cursor-pointer bg-surface-container-low border-2 border-primary rounded-xl p-6 shadow-sm ring-4 ring-primary/5 transition-all hover:-translate-y-1 relative overflow-hidden group" id="goal-appointment" onclick="selectGoal('goal-appointment')">
+<div class="check-icon absolute top-6 right-6 w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div class="w-12 h-12 rounded-lg bg-surface-container-lowest shadow-sm border border-outline-variant flex items-center justify-center text-primary mb-4 group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[24px]">calendar_month</span>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-2">Appointment Booking</h3>
+<p class="font-body-md text-body-md text-on-surface-variant">
+                            Enable the agent to check calendar availability, handle rescheduling, and book appointments directly into your integrated CRM or EHR system.
+                        </p>
+</div>
+<!-- Option 2: FAQ Handling -->
+<div class="goal-card cursor-pointer bg-surface-container-lowest border border-outline-variant rounded-xl p-6 shadow-sm transition-all hover:border-primary/50 hover:shadow-md relative overflow-hidden group" id="goal-faq" onclick="selectGoal('goal-faq')">
+<div class="check-icon hidden absolute top-6 right-6 w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div class="w-12 h-12 rounded-lg bg-surface-container flex items-center justify-center text-secondary mb-4 group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[24px]">forum</span>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-2">FAQ Handling</h3>
+<p class="font-body-md text-body-md text-on-surface-variant">
+                            Train the agent to accurately answer common patient inquiries regarding clinic hours, location, accepted insurance, and basic pre-visit instructions.
+                        </p>
+</div>
+<!-- Option 3: Lead Capture -->
+<div class="goal-card cursor-pointer bg-surface-container-lowest border border-outline-variant rounded-xl p-6 shadow-sm transition-all hover:border-primary/50 hover:shadow-md relative overflow-hidden group" id="goal-lead" onclick="selectGoal('goal-lead')">
+<div class="check-icon hidden absolute top-6 right-6 w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div class="w-12 h-12 rounded-lg bg-surface-container flex items-center justify-center text-tertiary mb-4 group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[24px]">contact_phone</span>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-2">Lead Capture</h3>
+<p class="font-body-md text-body-md text-on-surface-variant">
+                            Design the agent to collect caller information, qualify potential new patients, and securely route detailed summaries to the appropriate administrative staff.
+                        </p>
+</div>
+</div>
+</div>
+<!-- Right Sidebar Panel (Live Preview) -->
+<div class="w-full xl:w-[320px] flex-shrink-0">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-sm p-6 sticky top-8">
+<div class="font-label-md text-label-md text-on-surface-variant font-bold uppercase tracking-wider mb-6 flex items-center justify-between">
+                        Agent Profile Draft
+                        <span class="material-symbols-outlined text-[16px]">visibility</span>
+</div>
+<div class="flex items-center gap-4 mb-6 pb-6 border-b border-outline-variant/50">
+<img class="w-14 h-14 rounded-full border border-outline-variant shadow-sm object-cover" data-alt="A clean, minimalist 3D rendering of a friendly abstract robotic face avatar icon, styled in corporate blues and whites, sitting on a soft light blue background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC0IlkHTMAovWL2__VXX8H2J_M6zPz_fXbWqZ8BWWC8a2BHrUbdryowOdbLkBeAfGsKkzx_GHSp7XsXY2dhysoFYV311yn9mAN4jtJESDT1W23csL91idraEFF_tjxM5WtHZ0Nu6xp95Qg6Bd-MJ7XQPx0k1Cn0c6Kn1B0UTItcDxjZtbOxYfDCpJUJYMFACrtuPTWmHrnNBKtWWPjZCDgg6y9t_Kngy32unrqpYhxMmdrPgIR0v1wb"/>
+<div>
+<div class="font-headline-md text-headline-md text-on-surface text-[18px]">Apollo Front Desk</div>
+<div class="font-body-md text-body-md text-on-surface-variant flex items-center gap-1 mt-0.5">
+<span class="w-2 h-2 rounded-full bg-secondary"></span> Draft Status
+                            </div>
+</div>
+</div>
+<div class="space-y-4 font-body-md text-body-md">
+<div class="flex justify-between items-start">
+<span class="text-on-surface-variant">Identity</span>
+<span class="text-on-surface font-medium text-right">Professional Medical Receptionist</span>
+</div>
+<div class="flex justify-between items-start">
+<span class="text-on-surface-variant">Primary Goal</span>
+<span class="text-primary font-medium text-right bg-primary-container/10 px-2 py-0.5 rounded" id="preview-goal">Appointment Booking</span>
+</div>
+<div class="flex justify-between items-start">
+<span class="text-on-surface-variant">Voice Type</span>
+<span class="text-on-surface font-medium text-right text-outline italic">Pending Step 5</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Footer Component (From JSON Schema, strictly applied) -->
+<footer class="fixed bottom-0 right-0 w-[calc(100%-280px)] bg-surface-container-lowest border-t border-outline-variant shadow-sm flex justify-between items-center px-container-padding py-4 z-50">
+<div class="font-label-md text-label-md text-on-surface-variant">
+            © 2024 VoiceOps AI. DPDP Compliant.
+        </div>
+<div class="flex gap-4">
+<!-- Inactive Navigation Style -->
+<button class="border border-outline text-on-surface-variant px-6 py-2 rounded-lg font-label-md text-label-md hover:bg-surface-container transition-all active:translate-y-px">
+                Back
+            </button>
+<!-- Active Navigation Style -->
+<button class="bg-primary text-on-primary px-6 py-2 rounded-lg font-bold font-label-md text-label-md hover:brightness-110 shadow-sm transition-all active:translate-y-px flex items-center gap-2">
+                Next Step
+                <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</button>
+</div>
+</footer>
+<!-- Simple Interaction Script -->
+<script>
+        function selectGoal(id) {
+            // Reset all cards
+            document.querySelectorAll('.goal-card').forEach(el => {
+                el.classList.remove('border-primary', 'bg-surface-container-low', 'ring-4', 'ring-primary/5');
+                el.classList.add('border-outline-variant', 'bg-surface-container-lowest');
+                el.querySelector('.check-icon').classList.add('hidden');
+            });
+            
+            // Activate selected card
+            const selected = document.getElementById(id);
+            selected.classList.remove('border-outline-variant', 'bg-surface-container-lowest');
+            selected.classList.add('border-primary', 'bg-surface-container-low', 'ring-4', 'ring-primary/5');
+            selected.querySelector('.check-icon').classList.remove('hidden');
+
+            // Update Preview text
+            const previewTextMap = {
+                'goal-appointment': 'Appointment Booking',
+                'goal-faq': 'FAQ Handling',
+                'goal-lead': 'Lead Capture'
+            };
+            document.getElementById('preview-goal').innerText = previewTextMap[id];
+        }
+    </script>
+</body></html>

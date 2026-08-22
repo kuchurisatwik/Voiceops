@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Call Detail - VoiceOps</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "surface-variant": "#d3e4fe",
+                      "secondary-container": "#86f2e4",
+                      "secondary-fixed-dim": "#6bd8cb",
+                      "inverse-primary": "#c3c0ff",
+                      "surface-bright": "#f8f9ff",
+                      "on-secondary-fixed-variant": "#005049",
+                      "on-tertiary-fixed": "#07006c",
+                      "tertiary": "#3130c0",
+                      "on-secondary-fixed": "#00201d",
+                      "primary": "#3525cd",
+                      "tertiary-fixed-dim": "#c0c1ff",
+                      "on-surface-variant": "#464555",
+                      "surface-tint": "#4d44e3",
+                      "on-tertiary-container": "#d9d8ff",
+                      "on-tertiary": "#ffffff",
+                      "tertiary-container": "#4b4dd8",
+                      "secondary": "#006a61",
+                      "on-primary-container": "#dad7ff",
+                      "background": "#f8f9ff",
+                      "outline-variant": "#c7c4d8",
+                      "on-secondary": "#ffffff",
+                      "surface-container-low": "#eff4ff",
+                      "on-error": "#ffffff",
+                      "inverse-surface": "#213145",
+                      "secondary-fixed": "#89f5e7",
+                      "on-primary": "#ffffff",
+                      "tertiary-fixed": "#e1e0ff",
+                      "on-surface": "#0b1c30",
+                      "primary-container": "#4f46e5",
+                      "on-tertiary-fixed-variant": "#2f2ebe",
+                      "surface": "#f8f9ff",
+                      "outline": "#777587",
+                      "primary-fixed-dim": "#c3c0ff",
+                      "primary-fixed": "#e2dfff",
+                      "surface-container-high": "#dce9ff",
+                      "surface-container-lowest": "#ffffff",
+                      "on-error-container": "#93000a",
+                      "surface-dim": "#cbdbf5",
+                      "surface-container": "#e5eeff",
+                      "inverse-on-surface": "#eaf1ff",
+                      "error-container": "#ffdad6",
+                      "on-primary-fixed": "#0f0069",
+                      "on-secondary-container": "#006f66",
+                      "on-primary-fixed-variant": "#3323cc",
+                      "error": "#ba1a1a",
+                      "surface-container-highest": "#d3e4fe",
+                      "on-background": "#0b1c30"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "unit": "4px",
+                      "section-margin": "32px",
+                      "sidebar-width": "280px",
+                      "stack-gap": "16px",
+                      "container-padding": "24px"
+              },
+              "fontFamily": {
+                      "body-md": [
+                              "Inter"
+                      ],
+                      "label-md": [
+                              "Inter"
+                      ],
+                      "headline-md": [
+                              "Inter"
+                      ],
+                      "display-lg": [
+                              "Inter"
+                      ],
+                      "headline-lg": [
+                              "Inter"
+                      ],
+                      "body-lg": [
+                              "Inter"
+                      ],
+                      "mono-sm": [
+                              "JetBrains Mono"
+                      ]
+              },
+              "fontSize": {
+                      "body-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "label-md": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "letterSpacing": "0.02em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-md": [
+                              "20px",
+                              {
+                                      "lineHeight": "28px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "display-lg": [
+                              "36px",
+                              {
+                                      "lineHeight": "44px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "headline-lg": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "letterSpacing": "-0.01em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-lg": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "mono-sm": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+      },
+          },
+        }
+      </script>
+<style>
+          .waveform-bar {
+              animation: waveform 1.2s ease-in-out infinite alternate;
+              transform-origin: bottom;
+          }
+          
+          .waveform-bar:nth-child(even) {
+              animation-delay: 0.3s;
+          }
+          
+          .waveform-bar:nth-child(3n) {
+              animation-delay: 0.6s;
+          }
+          
+          .waveform-bar:nth-child(5n) {
+              animation-delay: 0.9s;
+          }
+
+          @keyframes waveform {
+              0% { transform: scaleY(0.2); }
+              100% { transform: scaleY(1); }
+          }
+          
+          /* Custom Scrollbar for transcript */
+          .custom-scrollbar::-webkit-scrollbar {
+              width: 6px;
+          }
+          .custom-scrollbar::-webkit-scrollbar-track {
+              background: transparent;
+          }
+          .custom-scrollbar::-webkit-scrollbar-thumb {
+              background-color: #c7c4d8;
+              border-radius: 10px;
+          }
+      </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md h-screen overflow-hidden flex selection:bg-primary-container selection:text-on-primary-container">
+<!-- Top Navigation (Web) -->
+<header class="hidden md:flex bg-surface dark:bg-background text-primary dark:text-inverse-primary font-body-md text-body-md h-16 fixed top-0 right-0 left-[280px] z-10 border-b border-outline-variant dark:border-outline justify-between items-center px-container-padding w-[calc(100%-280px)] transition-all duration-150">
+<div class="flex items-center gap-stack-gap">
+<span class="font-headline-md text-headline-md font-bold text-primary dark:text-inverse-primary tracking-tight">VoiceOps</span>
+<div class="h-6 w-px bg-outline-variant mx-2"></div>
+<div class="relative flex items-center w-64">
+<span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px]">search</span>
+<input class="w-full pl-9 pr-3 py-1.5 bg-surface-container-low border border-outline-variant rounded-md font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Search calls, patients..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="text-on-surface-variant hover:text-primary transition-colors p-1.5 rounded-full hover:bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">notifications</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors p-1.5 rounded-full hover:bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">help_outline</span>
+</button>
+<div class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant ml-2 shrink-0">
+<img alt="User Profile Avatar" class="w-full h-full object-cover" data-alt="A professional headshot of a user, clean corporate aesthetic, bright lighting, subtle background, highly detailed." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDY3QNW7DYOR9AZnnqKrpDvdhSgj680KdnnbLjcsftKGsNWe73WBAdM9TSpsH8J9UK0qiZujjQ_nboShQDMPkj-xUOkiDINErXBaiYzl9UzG_nmMPO04Yz1seSNwq_Ef4g070InB24rCuFSPzTmRgR8L1zAb4f6fIt6o1RdjR4rYLwXhzLsmie2s8NAEfEGoWpJ6nHuMv8h1LHL7K4oyrPEugW1gf0dpz3vY72M7GrK0n9VNl-00fkO"/>
+</div>
+</div>
+</header>
+<!-- Side Navigation (Web) -->
+<nav class="hidden md:flex flex-col bg-surface-container-lowest dark:bg-inverse-surface text-primary dark:text-inverse-primary font-body-md text-body-md w-[280px] h-full fixed left-0 top-0 shadow-sm border-r border-outline-variant dark:border-outline z-20 transition-colors duration-200 ease-in-out">
+<div class="p-container-padding pb-4 flex items-center gap-3 border-b border-surface-container">
+<div class="w-10 h-10 rounded-md bg-primary-container text-on-primary-container flex items-center justify-center font-bold text-lg shrink-0">
+                A
+            </div>
+<div class="flex flex-col overflow-hidden">
+<span class="font-headline-md text-headline-md font-bold text-primary dark:text-inverse-primary truncate">Apollo Clinic</span>
+<span class="font-label-md text-label-md text-on-surface-variant truncate">VoiceOps Workspace</span>
+</div>
+<button class="ml-auto text-on-surface-variant hover:text-primary p-1">
+<span class="material-symbols-outlined text-[18px]">unfold_more</span>
+</button>
+</div>
+<div class="flex flex-col gap-unit p-container-padding flex-grow overflow-y-auto custom-scrollbar">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">dashboard</span>
+<span>Overview</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">support_agent</span>
+<span>Agents</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-primary bg-primary-fixed/20 font-medium transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">call</span>
+<span>Calls</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+<span>Knowledge</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">extension</span>
+<span>Integrations</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">leaderboard</span>
+<span>Analytics</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+<span>Settings</span>
+</a>
+</div>
+<div class="p-container-padding flex flex-col gap-unit border-t border-surface-container mt-auto">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">help</span>
+<span>Support</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">person</span>
+<span>Account</span>
+</a>
+</div>
+</nav>
+<!-- Main Content Area -->
+<main class="flex-1 md:ml-[280px] md:mt-16 bg-surface-dim overflow-y-auto custom-scrollbar flex flex-col relative h-[calc(100vh-64px)] w-full">
+<div class="max-w-7xl mx-auto w-full p-container-padding pb-24 space-y-6">
+<!-- Breadcrumb & Back -->
+<div class="flex items-center gap-2 text-on-surface-variant font-label-md text-label-md">
+<a class="hover:text-primary flex items-center gap-1 transition-colors" href="#">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span>
+                    Back to Calls
+                </a>
+<span>/</span>
+<span>Call ID: VO-9982-AC</span>
+</div>
+<!-- Header Section -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 shadow-[0_4px_4px_rgba(0,0,0,0.02)] flex flex-col md:flex-row md:items-start justify-between gap-6">
+<div class="space-y-4 flex-1">
+<div class="flex items-center gap-3 flex-wrap">
+<h1 class="font-headline-lg text-headline-lg text-on-surface">Call Detail</h1>
+<span class="px-2.5 py-1 bg-[#dcfce7] text-[#166534] border border-[#bbf7d0] rounded-md font-label-md text-label-md flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+                            Handled
+                        </span>
+</div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-6">
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant mb-1">Caller</p>
+<p class="font-body-md text-body-md font-medium text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-outline">phone_iphone</span>
+                                +91 98765 43210
+                            </p>
+</div>
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant mb-1">Agent</p>
+<p class="font-body-md text-body-md font-medium text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-primary">smart_toy</span>
+                                Apollo Front Desk
+                            </p>
+</div>
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant mb-1">Date &amp; Time</p>
+<p class="font-body-md text-body-md font-medium text-on-surface flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-outline">calendar_today</span>
+                                Oct 24, 2023, 10:45 AM
+                            </p>
+</div>
+<div>
+<p class="font-label-md text-label-md text-on-surface-variant mb-1">Metrics</p>
+<p class="font-body-md text-body-md font-medium text-on-surface flex items-center gap-3">
+<span class="flex items-center gap-1" title="Duration">
+<span class="material-symbols-outlined text-[16px] text-outline">timer</span>
+                                    4m 12s
+                                </span>
+<span class="flex items-center gap-1" title="Total Cost">
+<span class="material-symbols-outlined text-[16px] text-outline">payments</span>
+                                    ₹12.50
+                                </span>
+</p>
+</div>
+</div>
+</div>
+<div class="flex flex-col sm:flex-row md:flex-col gap-2 shrink-0">
+<button class="bg-surface-container-lowest border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-md text-label-md hover:border-primary/20 hover:bg-surface-container-low transition-colors flex items-center justify-center gap-2">
+<span class="material-symbols-outlined text-[16px]">flag</span>
+                        Mark Issue
+                    </button>
+<button class="bg-surface-container-lowest border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-md text-label-md hover:border-primary/20 hover:bg-surface-container-low transition-colors flex items-center justify-center gap-2">
+<span class="material-symbols-outlined text-[16px]">add_task</span>
+                        Create Improvement Action
+                    </button>
+<button class="bg-surface-container-lowest border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-md text-label-md hover:border-primary/20 hover:bg-surface-container-low transition-colors flex items-center justify-center gap-2">
+<span class="material-symbols-outlined text-[16px]">download</span>
+                        Download
+                    </button>
+</div>
+</div>
+<!-- Audio Player Section -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 shadow-[0_4px_4px_rgba(0,0,0,0.02)] flex flex-col gap-4 sticky top-0 z-10">
+<div class="flex items-center justify-between text-on-surface-variant font-label-md text-label-md px-2">
+<div class="flex items-center gap-2 text-primary">
+<span class="material-symbols-outlined text-[16px]">info</span>
+<span>This call was recorded and handled by AI for quality assurance.</span>
+</div>
+</div>
+<div class="flex items-center gap-4 bg-surface-container-low rounded-lg p-3 border border-surface-variant">
+<button class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-container transition-colors shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors shrink-0">
+<span class="material-symbols-outlined text-[20px]">replay_10</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors shrink-0">
+<span class="material-symbols-outlined text-[20px]">forward_10</span>
+</button>
+<!-- Waveform visualization (CSS based mockup) -->
+<div class="flex-1 h-8 flex items-end justify-between gap-px mx-4 opacity-70">
+<!-- Dynamically generated bars for illustration -->
+<script>
+                            for(let i=0; i<60; i++) {
+                                let h = Math.random() * 100;
+                                document.write(`<div class="w-1 bg-primary rounded-t-sm waveform-bar" style="height: ${h}%"></div>`);
+                            }
+                         </script>
+</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant shrink-0 w-24 text-right">
+                        01:23 / 04:12
+                    </div>
+<div class="flex items-center gap-2 ml-4 border-l border-outline-variant pl-4">
+<button class="text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">volume_up</span>
+</button>
+<select class="bg-transparent border-none text-on-surface-variant font-label-md text-label-md py-1 pr-6 cursor-pointer focus:ring-0">
+<option>1x</option>
+<option>1.5x</option>
+<option>2x</option>
+</select>
+</div>
+</div>
+</div>
+<!-- Split Layout for Content -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+<!-- Left Column: Transcript -->
+<div class="lg:col-span-2 bg-surface-container-lowest rounded-xl border border-outline-variant shadow-[0_4px_4px_rgba(0,0,0,0.02)] flex flex-col h-[600px]">
+<div class="p-4 border-b border-outline-variant flex items-center justify-between">
+<h2 class="font-headline-md text-headline-md text-on-surface">Transcript</h2>
+<div class="flex items-center gap-2">
+<button class="text-on-surface-variant hover:text-primary transition-colors p-1">
+<span class="material-symbols-outlined text-[20px]">search</span>
+</button>
+</div>
+</div>
+<div class="p-6 overflow-y-auto custom-scrollbar flex-1 space-y-6">
+<!-- AI Turn -->
+<div class="flex gap-4">
+<div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">smart_toy</span>
+</div>
+<div class="flex flex-col gap-1 max-w-[85%]">
+<div class="flex items-baseline gap-2">
+<span class="font-label-md text-label-md font-bold text-on-surface">Apollo Front Desk</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">00:00</span>
+</div>
+<div class="bg-primary/5 border border-primary/10 rounded-2xl rounded-tl-sm p-3 text-on-surface font-body-md text-body-md leading-relaxed">
+                                    Hello! Thank you for calling Apollo Clinic. This is the automated front desk. How can I help you today?
+                                </div>
+</div>
+</div>
+<!-- Caller Turn -->
+<div class="flex gap-4 flex-row-reverse">
+<div class="w-8 h-8 rounded-full bg-surface-variant text-on-surface-variant border border-outline-variant flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">person</span>
+</div>
+<div class="flex flex-col gap-1 items-end max-w-[85%]">
+<div class="flex items-baseline gap-2 flex-row-reverse">
+<span class="font-label-md text-label-md font-bold text-on-surface">Caller</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">00:06</span>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-2xl rounded-tr-sm p-3 text-on-surface font-body-md text-body-md leading-relaxed text-right">
+                                    Hi, I need to book an appointment with Dr. Sharma for a general checkup next Tuesday morning if possible.
+                                </div>
+</div>
+</div>
+<!-- Tool Trigger Indication -->
+<div class="flex justify-center my-2">
+<span class="px-3 py-1 bg-surface-container-high rounded-full font-mono-sm text-mono-sm text-on-surface-variant flex items-center gap-1 border border-outline-variant">
+<span class="material-symbols-outlined text-[14px]">bolt</span>
+                                Tool Execution: Check_Availability (1.2s)
+                            </span>
+</div>
+<!-- AI Turn -->
+<div class="flex gap-4">
+<div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">smart_toy</span>
+</div>
+<div class="flex flex-col gap-1 max-w-[85%]">
+<div class="flex items-baseline gap-2">
+<span class="font-label-md text-label-md font-bold text-on-surface">Apollo Front Desk</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">00:15</span>
+</div>
+<div class="bg-primary/5 border border-primary/10 rounded-2xl rounded-tl-sm p-3 text-on-surface font-body-md text-body-md leading-relaxed">
+                                    Let me check Dr. Sharma's schedule for next Tuesday morning. I have a slot available at 9:30 AM or 11:00 AM. Would either of those work for you?
+                                </div>
+</div>
+</div>
+<!-- Caller Turn -->
+<div class="flex gap-4 flex-row-reverse">
+<div class="w-8 h-8 rounded-full bg-surface-variant text-on-surface-variant border border-outline-variant flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">person</span>
+</div>
+<div class="flex flex-col gap-1 items-end max-w-[85%]">
+<div class="flex items-baseline gap-2 flex-row-reverse">
+<span class="font-label-md text-label-md font-bold text-on-surface">Caller</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">00:24</span>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-2xl rounded-tr-sm p-3 text-on-surface font-body-md text-body-md leading-relaxed text-right">
+                                    9:30 AM sounds perfect. My name is Rahul Verma.
+                                </div>
+</div>
+</div>
+<!-- Tool Trigger Indication -->
+<div class="flex justify-center my-2">
+<span class="px-3 py-1 bg-surface-container-high rounded-full font-mono-sm text-mono-sm text-on-surface-variant flex items-center gap-1 border border-outline-variant">
+<span class="material-symbols-outlined text-[14px]">bolt</span>
+                               Tool Execution: Book_Appointment (0.8s)
+                           </span>
+</div>
+<!-- AI Turn -->
+<div class="flex gap-4">
+<div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">smart_toy</span>
+</div>
+<div class="flex flex-col gap-1 max-w-[85%]">
+<div class="flex items-baseline gap-2">
+<span class="font-label-md text-label-md font-bold text-on-surface">Apollo Front Desk</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">00:32</span>
+</div>
+<div class="bg-primary/5 border border-primary/10 rounded-2xl rounded-tl-sm p-3 text-on-surface font-body-md text-body-md leading-relaxed">
+                                    Great, Rahul. I have booked your appointment with Dr. Sharma for next Tuesday at 9:30 AM. You will receive a confirmation SMS shortly. Is there anything else I can help you with today?
+                                </div>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Column: Technical Data -->
+<div class="lg:col-span-1 space-y-6">
+<!-- Average Call Timeline -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 shadow-[0_4px_4px_rgba(0,0,0,0.02)]">
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-4">Average Stage Latency</h3>
+<div class="space-y-4">
+<!-- Timeline Item -->
+<div class="flex items-start gap-3">
+<div class="flex flex-col items-center mt-1">
+<div class="w-4 h-4 rounded-full bg-[#dcfce7] border border-[#166534] flex items-center justify-center z-10">
+<span class="material-symbols-outlined text-[10px] text-[#166534] font-bold">check</span>
+</div>
+<div class="w-px h-6 bg-outline-variant mt-1"></div>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-baseline">
+<span class="font-body-md text-body-md font-medium text-on-surface">Telephony</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">300ms</span>
+</div>
+</div>
+</div>
+<!-- Timeline Item -->
+<div class="flex items-start gap-3">
+<div class="flex flex-col items-center mt-1">
+<div class="w-4 h-4 rounded-full bg-[#dcfce7] border border-[#166534] flex items-center justify-center z-10">
+<span class="material-symbols-outlined text-[10px] text-[#166534] font-bold">check</span>
+</div>
+<div class="w-px h-6 bg-outline-variant mt-1"></div>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-baseline">
+<span class="font-body-md text-body-md font-medium text-on-surface">STT Engine</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">150ms</span>
+</div>
+</div>
+</div>
+<!-- Timeline Item -->
+<div class="flex items-start gap-3">
+<div class="flex flex-col items-center mt-1">
+<div class="w-4 h-4 rounded-full bg-[#dcfce7] border border-[#166534] flex items-center justify-center z-10">
+<span class="material-symbols-outlined text-[10px] text-[#166534] font-bold">check</span>
+</div>
+<div class="w-px h-6 bg-outline-variant mt-1"></div>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-baseline">
+<span class="font-body-md text-body-md font-medium text-on-surface">LLM Processing</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">800ms</span>
+</div>
+</div>
+</div>
+<!-- Timeline Item -->
+<div class="flex items-start gap-3">
+<div class="flex flex-col items-center mt-1">
+<div class="w-4 h-4 rounded-full bg-[#fef9c3] border border-[#a16207] flex items-center justify-center z-10">
+<span class="material-symbols-outlined text-[10px] text-[#a16207] font-bold">check</span>
+</div>
+<div class="w-px h-6 bg-outline-variant mt-1"></div>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-baseline">
+<span class="font-body-md text-body-md font-medium text-on-surface">Tool Calls (Avg)</span>
+<span class="font-mono-sm text-mono-sm text-[#a16207]">1.2s</span>
+</div>
+</div>
+</div>
+<!-- Timeline Item -->
+<div class="flex items-start gap-3">
+<div class="flex flex-col items-center mt-1">
+<div class="w-4 h-4 rounded-full bg-[#dcfce7] border border-[#166534] flex items-center justify-center z-10">
+<span class="material-symbols-outlined text-[10px] text-[#166534] font-bold">check</span>
+</div>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-baseline">
+<span class="font-body-md text-body-md font-medium text-on-surface">TTS Generation</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">200ms</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Tool Executions -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 shadow-[0_4px_4px_rgba(0,0,0,0.02)]">
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-4 flex justify-between items-center">
+                            Tool Executions 
+                            <span class="bg-surface-container-high text-on-surface-variant px-2 py-0.5 rounded text-[10px]">2 Total</span>
+</h3>
+<div class="space-y-3">
+<!-- Tool Card 1 -->
+<div class="border border-outline-variant rounded-lg p-3 hover:border-primary/30 transition-colors group">
+<div class="flex justify-between items-start mb-2">
+<div class="flex items-center gap-1.5 font-mono-sm text-mono-sm text-primary font-semibold">
+<span class="material-symbols-outlined text-[14px]">api</span>
+                                        Check_Availability
+                                    </div>
+<span class="text-[#166534] flex items-center"><span class="material-symbols-outlined text-[14px]">check_circle</span></span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant/50 rounded p-2 mb-2">
+<p class="font-mono-sm text-[10px] text-on-surface-variant leading-tight truncate">
+<span class="text-outline">Args:</span> {"doctor": "Dr. Sharma", "date": "next Tuesday", "time": "morning"}
+                                    </p>
+</div>
+<div class="flex justify-between items-center">
+<span class="font-label-md text-[10px] text-on-surface-variant">Result: Array(2) slots</span>
+<span class="font-mono-sm text-[10px] text-on-surface-variant bg-surface-container px-1.5 py-0.5 rounded">Lat: 1.2s</span>
+</div>
+</div>
+<!-- Tool Card 2 -->
+<div class="border border-outline-variant rounded-lg p-3 hover:border-primary/30 transition-colors group">
+<div class="flex justify-between items-start mb-2">
+<div class="flex items-center gap-1.5 font-mono-sm text-mono-sm text-primary font-semibold">
+<span class="material-symbols-outlined text-[14px]">edit_calendar</span>
+                                        Book_Appointment
+                                    </div>
+<span class="text-[#166534] flex items-center"><span class="material-symbols-outlined text-[14px]">check_circle</span></span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant/50 rounded p-2 mb-2">
+<p class="font-mono-sm text-[10px] text-on-surface-variant leading-tight truncate">
+<span class="text-outline">Args:</span> {"doctor": "Dr. Sharma", "time": "9:30 AM", "patient": "Rahul Verma"}
+                                    </p>
+</div>
+<div class="flex justify-between items-center">
+<span class="font-label-md text-[10px] text-on-surface-variant">Result: Success ID: #8892</span>
+<span class="font-mono-sm text-[10px] text-on-surface-variant bg-surface-container px-1.5 py-0.5 rounded">Lat: 0.8s</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Cost Breakdown -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 shadow-[0_4px_4px_rgba(0,0,0,0.02)]">
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-4">Cost Breakdown</h3>
+<div class="w-full text-left font-body-md text-body-md">
+<div class="flex justify-between py-2 border-b border-outline-variant/50">
+<span class="text-on-surface-variant">Telephony</span>
+<span class="font-mono-sm font-medium">₹2.50</span>
+</div>
+<div class="flex justify-between py-2 border-b border-outline-variant/50">
+<span class="text-on-surface-variant">STT (Transcription)</span>
+<span class="font-mono-sm font-medium">₹0.50</span>
+</div>
+<div class="flex justify-between py-2 border-b border-outline-variant/50">
+<span class="text-on-surface-variant">LLM (Intelligence)</span>
+<span class="font-mono-sm font-medium">₹8.00</span>
+</div>
+<div class="flex justify-between py-2 border-b border-outline-variant/50">
+<span class="text-on-surface-variant">TTS (Voice Gen)</span>
+<span class="font-mono-sm font-medium">₹1.50</span>
+</div>
+<div class="flex justify-between py-3 mt-1 bg-surface-container-low -mx-2 px-2 rounded font-medium text-on-surface">
+<span>Total Estimated Cost</span>
+<span class="font-mono-sm text-primary">₹12.50</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</body></html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html><html class="h-full bg-background" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>VoiceOps - Sign Up</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "tertiary-fixed": "#e1e0ff",
+                        "tertiary": "#3130c0",
+                        "inverse-surface": "#213145",
+                        "outline": "#777587",
+                        "on-surface": "#0b1c30",
+                        "outline-variant": "#c7c4d8",
+                        "on-background": "#0b1c30",
+                        "surface-container-high": "#dce9ff",
+                        "inverse-on-surface": "#eaf1ff",
+                        "inverse-primary": "#c3c0ff",
+                        "background": "#f8f9ff",
+                        "on-secondary-container": "#006f66",
+                        "tertiary-fixed-dim": "#c0c1ff",
+                        "surface-variant": "#d3e4fe",
+                        "on-primary-fixed-variant": "#3323cc",
+                        "secondary-fixed-dim": "#6bd8cb",
+                        "on-primary-fixed": "#0f0069",
+                        "surface-tint": "#4d44e3",
+                        "on-secondary-fixed-variant": "#005049",
+                        "tertiary-container": "#4b4dd8",
+                        "on-tertiary": "#ffffff",
+                        "error-container": "#ffdad6",
+                        "on-secondary-fixed": "#00201d",
+                        "on-secondary": "#ffffff",
+                        "on-tertiary-fixed": "#07006c",
+                        "error": "#ba1a1a",
+                        "primary-fixed": "#e2dfff",
+                        "on-tertiary-container": "#d9d8ff",
+                        "surface-container-low": "#eff4ff",
+                        "secondary-fixed": "#89f5e7",
+                        "secondary-container": "#86f2e4",
+                        "on-primary": "#ffffff",
+                        "on-primary-container": "#dad7ff",
+                        "surface-container": "#e5eeff",
+                        "primary": "#3525cd",
+                        "primary-fixed-dim": "#c3c0ff",
+                        "on-error-container": "#93000a",
+                        "surface-bright": "#f8f9ff",
+                        "secondary": "#006a61",
+                        "surface-dim": "#cbdbf5",
+                        "on-error": "#ffffff",
+                        "primary-container": "#4f46e5",
+                        "on-surface-variant": "#464555",
+                        "surface": "#f8f9ff",
+                        "surface-container-lowest": "#ffffff",
+                        "on-tertiary-fixed-variant": "#2f2ebe",
+                        "surface-container-highest": "#d3e4fe"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "section-margin": "32px",
+                        "sidebar-width": "280px",
+                        "stack-gap": "16px",
+                        "container-padding": "24px"
+                    },
+                    "fontFamily": {
+                        "body-md": ["Inter", "sans-serif"],
+                        "display-lg": ["Inter", "sans-serif"],
+                        "mono-sm": ["JetBrains Mono", "monospace"],
+                        "body-lg": ["Inter", "sans-serif"],
+                        "headline-lg": ["Inter", "sans-serif"],
+                        "headline-md": ["Inter", "sans-serif"],
+                        "label-md": ["Inter", "sans-serif"]
+                    },
+                    "fontSize": {
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+                    }
+                }
+            }
+        }
+    </script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+</head>
+<body class="h-full bg-surface text-on-surface font-body-md antialiased">
+<div class="flex min-h-screen">
+<!-- Left Side: Form -->
+<div class="flex flex-1 flex-col justify-center px-4 py-12 sm:px-6 lg:flex-none lg:px-20 xl:px-24">
+<div class="mx-auto w-full max-w-sm lg:w-96">
+<div>
+<h2 class="mt-8 text-headline-lg font-headline-lg tracking-tight text-on-surface">Get Started</h2>
+<p class="mt-2 text-body-md font-body-md text-on-surface-variant">
+                        Already have an account?
+                        <a class="font-medium text-primary hover:text-primary-container" href="#">Sign in</a>
+</p>
+</div>
+<div class="mt-10">
+<div>
+<form action="#" class="space-y-6" method="POST">
+<div>
+<label class="block text-label-md font-label-md text-on-surface" for="full-name">Full Name</label>
+<div class="mt-2">
+<input autocomplete="name" class="block w-full rounded-md border-0 py-1.5 shadow-sm ring-1 ring-inset ring-outline-variant placeholder:text-outline focus:ring-2 focus:ring-inset focus:ring-primary sm:text-body-md sm:leading-6 bg-surface-container-lowest text-on-surface" id="full-name" name="full-name" required="" type="text">
+</div>
+</div>
+<div>
+<label class="block text-label-md font-label-md text-on-surface" for="email">Work Email</label>
+<div class="mt-2">
+<input autocomplete="email" class="block w-full rounded-md border-0 py-1.5 shadow-sm ring-1 ring-inset ring-outline-variant placeholder:text-outline focus:ring-2 focus:ring-inset focus:ring-primary sm:text-body-md sm:leading-6 bg-surface-container-lowest text-on-surface" id="email" name="email" required="" type="email">
+</div>
+</div>
+<div>
+<label class="block text-label-md font-label-md text-on-surface" for="password">Password</label>
+<div class="mt-2">
+<input autocomplete="new-password" class="block w-full rounded-md border-0 py-1.5 shadow-sm ring-1 ring-inset ring-outline-variant placeholder:text-outline focus:ring-2 focus:ring-inset focus:ring-primary sm:text-body-md sm:leading-6 bg-surface-container-lowest text-on-surface" id="password" name="password" required="" type="password">
+</div>
+<!-- Password Strength Meter -->
+<div class="mt-2 flex items-center gap-2">
+<div class="h-1 flex-1 rounded-full bg-secondary"></div>
+<div class="h-1 flex-1 rounded-full bg-secondary"></div>
+<div class="h-1 flex-1 rounded-full bg-secondary"></div>
+<div class="h-1 flex-1 rounded-full bg-surface-variant"></div>
+<span class="text-label-md font-label-md text-secondary ml-2">Strong</span>
+</div>
+</div>
+<div class="flex items-center">
+<input class="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary bg-surface-container-lowest" id="terms" name="terms" required="" type="checkbox">
+<label class="ml-2 block text-body-md font-body-md text-on-surface-variant" for="terms">
+                                    I agree to the <a class="text-primary hover:text-primary-container" href="#">Terms &amp; Conditions</a>
+</label>
+</div>
+<div>
+<button class="flex w-full justify-center rounded-lg bg-primary-container px-3 py-2 text-label-md font-label-md text-on-primary shadow-sm hover:bg-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors" type="submit">Create Account</button>
+</div>
+</form>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Side: Brand / Illustration -->
+<div class="relative hidden w-0 flex-1 lg:block bg-surface-container-low">
+<div class="absolute inset-0 h-full w-full object-cover p-12 flex flex-col justify-between" data-alt="A clean, modern corporate illustration featuring abstract geometric shapes resembling an AI interface, glowing soft blue and indigo lights against a bright, airy medical clinic background. The aesthetic is professional, highly polished, and evokes trust, clarity, and advanced technology in healthcare. Light mode, subtle depth, high key lighting." style="background-image: url(&quot;https://lh3.googleusercontent.com/aida-public/AB6AXuD_-DeDmd5ic5M65CWRI8XT8PNRN0ZqGLQixhLcDdn8QVrd0TyuXZ9ewVPDJkZcuKmUgTgFJ1Nm931OAH1l95YLMjUJU7Lwm16_EOyerjAqdSBiI_Isojsd4ro8bZkwD1_7u85pK7TbSkZraNwCz4INKJ_SNFeBeqyBHNbSM4R2yksKMDLSGyfiHwSoVHIyBGTIL0mXEesbXmFulMOoHiQFaBC7wJGBvyn5almVZ5eL1rcTdEfVmxEh&quot;); background-size: cover; background-position: center center;">
+<div class="relative z-10 max-w-lg mt-12">
+<h1 class="text-display-lg font-display-lg text-on-surface mb-6">Scale your clinic's patient engagement</h1>
+<p class="text-body-lg font-body-lg text-on-surface-variant">Automate scheduling, follow-ups, and patient queries with our intelligent voice AI platform.</p>
+</div>
+<div class="relative z-10 mb-12 flex items-center gap-3 bg-surface-container-lowest/80 backdrop-blur-sm p-4 rounded-xl border border-outline-variant/30 max-w-md shadow-sm">
+<span class="material-symbols-outlined text-secondary" style="font-variation-settings: 'FILL' 1;">shield_locked</span>
+<div>
+<p class="text-label-md font-label-md text-on-surface">Secure &amp; Compliant</p>
+<p class="text-body-md font-body-md text-on-surface-variant">Your data is encrypted and DPDP compliant.</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+
+</body></html>

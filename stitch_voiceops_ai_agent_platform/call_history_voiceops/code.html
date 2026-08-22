@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>VoiceOps - Calls</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary": "#ffffff",
+                        "surface-container-high": "#dce9ff",
+                        "surface-tint": "#4d44e3",
+                        "on-primary-container": "#dad7ff",
+                        "on-primary-fixed-variant": "#3323cc",
+                        "on-tertiary-fixed-variant": "#2f2ebe",
+                        "surface": "#f8f9ff",
+                        "on-surface": "#0b1c30",
+                        "on-primary": "#ffffff",
+                        "secondary-container": "#86f2e4",
+                        "background": "#f8f9ff",
+                        "primary-fixed": "#e2dfff",
+                        "error": "#ba1a1a",
+                        "primary": "#3525cd",
+                        "on-secondary": "#ffffff",
+                        "tertiary-fixed-dim": "#c0c1ff",
+                        "secondary": "#006a61",
+                        "surface-dim": "#cbdbf5",
+                        "surface-container": "#e5eeff",
+                        "outline": "#777587",
+                        "surface-container-low": "#eff4ff",
+                        "surface-bright": "#f8f9ff",
+                        "on-secondary-fixed": "#00201d",
+                        "on-secondary-fixed-variant": "#005049",
+                        "on-tertiary-fixed": "#07006c",
+                        "secondary-fixed-dim": "#6bd8cb",
+                        "on-surface-variant": "#464555",
+                        "tertiary-fixed": "#e1e0ff",
+                        "tertiary-container": "#4b4dd8",
+                        "primary-fixed-dim": "#c3c0ff",
+                        "inverse-primary": "#c3c0ff",
+                        "primary-container": "#4f46e5",
+                        "on-error-container": "#93000a",
+                        "on-background": "#0b1c30",
+                        "surface-container-lowest": "#ffffff",
+                        "tertiary": "#3130c0",
+                        "on-secondary-container": "#006f66",
+                        "inverse-surface": "#213145",
+                        "error-container": "#ffdad6",
+                        "on-tertiary-container": "#d9d8ff",
+                        "secondary-fixed": "#89f5e7",
+                        "inverse-on-surface": "#eaf1ff",
+                        "outline-variant": "#c7c4d8",
+                        "on-primary-fixed": "#0f0069",
+                        "surface-variant": "#d3e4fe",
+                        "surface-container-highest": "#d3e4fe",
+                        "on-error": "#ffffff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "unit": "4px",
+                        "stack-gap": "16px",
+                        "container-padding": "24px",
+                        "section-margin": "32px",
+                        "sidebar-width": "280px"
+                    },
+                    "fontFamily": {
+                        "display-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "label-md": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "mono-sm": ["JetBrains Mono"]
+                    },
+                    "fontSize": {
+                        "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md min-h-screen flex">
+<!-- SideNavBar (from JSON) -->
+<nav class="hidden md:flex bg-surface dark:bg-on-background font-body-md text-body-md fixed left-0 top-0 h-full w-sidebar-width bg-surface-container-low dark:bg-on-background flex flex-col h-full border-r border-outline-variant dark:border-outline z-50">
+<div class="p-container-padding border-b border-outline-variant flex items-center gap-3">
+<div class="w-10 h-10 rounded bg-primary-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-primary" data-icon="medical_services" style="font-variation-settings: 'FILL' 1;">medical_services</span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="font-headline-lg text-headline-lg text-primary dark:text-inverse-primary truncate">VoiceOps</div>
+<div class="text-on-surface-variant text-label-md truncate">City General Hospital</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant cursor-pointer hover:text-on-surface transition-colors">unfold_more</span>
+</div>
+<div class="p-4">
+<button class="w-full bg-primary-container text-on-primary rounded-lg py-2 px-4 flex items-center justify-center gap-2 hover:opacity-90 transition-opacity font-label-md text-label-md">
+<span class="material-symbols-outlined" data-icon="add">add</span>
+                New Agent
+            </button>
+</div>
+<div class="flex-1 overflow-y-auto py-2">
+<ul class="px-3 space-y-1">
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+                        Overview
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="robot_2">robot_2</span>
+                        Agents
+                    </a>
+</li>
+<li>
+<!-- ACTIVE NAVIGATION -->
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-primary dark:text-inverse-primary font-bold border-r-4 border-primary hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#" style="transform: scale(0.98); transition: all 200ms;">
+<span class="material-symbols-outlined" data-icon="call" style="font-variation-settings: 'FILL' 1;">call</span>
+                        Calls
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="auto_stories">auto_stories</span>
+                        Knowledge
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="hub">hub</span>
+                        Integrations
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="analytics">analytics</span>
+                        Analytics
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+                        Settings
+                    </a>
+</li>
+</ul>
+</div>
+<div class="p-3 border-t border-outline-variant mt-auto">
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="help">help</span>
+                        Help Center
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-inverse-surface transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="contact_support">contact_support</span>
+                        Support
+                    </a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 md:ml-[280px] flex flex-col min-w-0">
+<!-- TopNavBar (from JSON) -->
+<header class="bg-surface dark:bg-on-background font-label-md text-label-md fixed top-0 right-0 w-full md:w-[calc(100%-280px)] h-16 bg-surface dark:bg-on-background border-b border-outline-variant flex justify-between items-center px-container-padding z-40">
+<div class="flex-1 flex items-center gap-4">
+<button class="md:hidden text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="menu">menu</span>
+</button>
+<div class="relative w-full max-w-md hidden md:block">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" data-icon="search">search</span>
+<input class="w-full bg-surface-container-low border border-outline-variant rounded-lg pl-10 pr-4 py-2 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors text-body-md" placeholder="Search by number or transcript..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4 shrink-0 ml-4">
+<button class="text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-inverse-surface rounded-full p-2 transition-colors">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+<button class="text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-inverse-surface rounded-full p-2 transition-colors">
+<span class="material-symbols-outlined" data-icon="help_outline">help_outline</span>
+</button>
+<div class="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center overflow-hidden border border-outline-variant cursor-pointer shrink-0">
+<img alt="User Profile" class="w-full h-full object-cover" data-alt="A professional headshot of a confident operations manager with glasses, well-lit in a modern office environment, wearing business casual attire, conveying reliability and expertise. The lighting is soft and natural, emphasizing a clean, modern aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAYRWGurmuAQ9H1VWstL79IMaCfccH4W3XcB8QrrkqVNgjwYZ4C8s0YJlxcEdUsorUjDE7NtonXIY1O2X-LvYj-CMXkMeUQu6OxyPj_n3v0d_Gss8NqOiHyBmKS0X90QpYVxRmKdjmgFwXtJ3Bc3nEWcW9Xs-9LFaL_1NRDfqVa-OMDLw25zbhQfe_A2AKLbWRnrbchmJJz7q54P8kBtkqJKyaMF-Sjo83w8Dq38gdK2IQfBKBqMAcq"/>
+</div>
+</div>
+</header>
+<!-- Main Canvas -->
+<main class="flex-1 mt-16 p-4 md:p-8 overflow-y-auto">
+<!-- Page Header -->
+<div class="mb-section-margin">
+<h1 class="font-headline-lg text-headline-lg text-on-background mb-2">Call Logs</h1>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-2xl">Review and analyze every conversation handled by your AI agents.</p>
+</div>
+<!-- Filters Section -->
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 mb-stack-gap shadow-sm">
+<div class="flex flex-col md:flex-row gap-4 mb-4">
+<!-- Mobile Search -->
+<div class="relative w-full md:hidden">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" data-icon="search">search</span>
+<input class="w-full bg-surface border border-outline-variant rounded-lg pl-10 pr-4 py-2 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-body-md" placeholder="Search by number..." type="text"/>
+</div>
+<div class="flex-1 flex flex-wrap gap-3 items-center">
+<div class="relative">
+<select class="appearance-none bg-surface border border-outline-variant rounded-lg pl-4 pr-10 py-2 text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer hover:border-primary transition-colors">
+<option>Agent: All</option>
+<option>Apollo Front Desk</option>
+<option>Cardio Scheduling</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" data-icon="expand_more">expand_more</span>
+</div>
+<div class="relative">
+<select class="appearance-none bg-surface border border-outline-variant rounded-lg pl-4 pr-10 py-2 text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer hover:border-primary transition-colors">
+<option>Date Range: Last 7 Days</option>
+<option>Today</option>
+<option>Last 30 Days</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" data-icon="expand_more">expand_more</span>
+</div>
+<div class="relative">
+<select class="appearance-none bg-surface border border-outline-variant rounded-lg pl-4 pr-10 py-2 text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer hover:border-primary transition-colors">
+<option>Outcome: Handled</option>
+<option>Transferred</option>
+<option>Failed</option>
+<option>Abandoned</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" data-icon="expand_more">expand_more</span>
+</div>
+</div>
+</div>
+<!-- Active Filter Chips -->
+<div class="flex flex-wrap gap-2 items-center">
+<span class="text-label-md font-label-md text-on-surface-variant mr-1">Active Filters:</span>
+<div class="inline-flex items-center gap-1 bg-surface-container rounded-full pl-3 pr-1 py-1 text-label-md text-on-surface border border-outline-variant">
+                        Outcome: Handled
+                        <button class="hover:bg-outline-variant rounded-full p-0.5 text-on-surface-variant transition-colors">
+<span class="material-symbols-outlined text-[16px]" data-icon="close">close</span>
+</button>
+</div>
+<div class="inline-flex items-center gap-1 bg-surface-container rounded-full pl-3 pr-1 py-1 text-label-md text-on-surface border border-outline-variant">
+                        Date: Last 7 Days
+                        <button class="hover:bg-outline-variant rounded-full p-0.5 text-on-surface-variant transition-colors">
+<span class="material-symbols-outlined text-[16px]" data-icon="close">close</span>
+</button>
+</div>
+<button class="text-primary hover:text-primary-container text-label-md font-label-md ml-2 underline decoration-transparent hover:decoration-primary transition-all">Clear All</button>
+</div>
+</div>
+<!-- Data Table -->
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-sm overflow-hidden mb-section-margin">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse min-w-[800px]">
+<thead>
+<tr class="border-b border-outline-variant bg-surface">
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Caller</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Agent</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Direction</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Start Time</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Duration</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Outcome</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium">Goal Status</th>
+<th class="py-3 px-4 font-label-md text-label-md text-on-surface-variant font-medium text-right">Cost</th>
+</tr>
+</thead>
+<tbody class="font-body-md text-body-md text-on-surface">
+<!-- Row 1 -->
+<tr class="border-b border-outline-variant hover:bg-surface-container transition-colors cursor-pointer group">
+<td class="py-3 px-4">
+<div class="font-mono-sm text-mono-sm">+91 98765 43210</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Apollo Front Desk</td>
+<td class="py-3 px-4">
+<div class="flex items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="call_received">call_received</span>
+<span class="text-label-md">Inbound</span>
+</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Oct 24, 2023, 10:45 AM</td>
+<td class="py-3 px-4 font-mono-sm">4m 12s</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-label-md font-label-md bg-secondary-container/20 text-secondary-container border border-secondary-container/30">Handled</span>
+</td>
+<td class="py-3 px-4">
+<div class="flex items-center gap-1 text-secondary">
+<span class="material-symbols-outlined text-[18px]" data-icon="check_circle">check_circle</span>
+<span>Goal Met</span>
+</div>
+</td>
+<td class="py-3 px-4 text-right font-mono-sm text-on-surface-variant">₹12.50</td>
+</tr>
+<!-- Row 2 -->
+<tr class="border-b border-outline-variant hover:bg-surface-container transition-colors cursor-pointer group">
+<td class="py-3 px-4">
+<div class="font-mono-sm text-mono-sm">+91 98765 11111</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Cardio Scheduling</td>
+<td class="py-3 px-4">
+<div class="flex items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="call_received">call_received</span>
+<span class="text-label-md">Inbound</span>
+</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Oct 24, 2023, 10:30 AM</td>
+<td class="py-3 px-4 font-mono-sm">2m 45s</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-label-md font-label-md bg-primary-container/10 text-primary-container border border-primary-container/20">Transferred</span>
+</td>
+<td class="py-3 px-4 text-on-surface-variant text-center">-</td>
+<td class="py-3 px-4 text-right font-mono-sm text-on-surface-variant">₹8.20</td>
+</tr>
+<!-- Row 3 -->
+<tr class="border-b border-outline-variant hover:bg-surface-container transition-colors cursor-pointer group">
+<td class="py-3 px-4">
+<div class="font-mono-sm text-mono-sm">+91 91234 56789</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Apollo Front Desk</td>
+<td class="py-3 px-4">
+<div class="flex items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="call_made">call_made</span>
+<span class="text-label-md">Outbound</span>
+</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Oct 24, 2023, 10:15 AM</td>
+<td class="py-3 px-4 font-mono-sm">0m 45s</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-label-md font-label-md bg-error-container/30 text-error border border-error/30">Failed</span>
+</td>
+<td class="py-3 px-4 text-on-surface-variant text-center">-</td>
+<td class="py-3 px-4 text-right font-mono-sm text-on-surface-variant">₹2.50</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-container transition-colors cursor-pointer group">
+<td class="py-3 px-4">
+<div class="font-mono-sm text-mono-sm">Unknown Number</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Apollo Front Desk</td>
+<td class="py-3 px-4">
+<div class="flex items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]" data-icon="call_received">call_received</span>
+<span class="text-label-md">Inbound</span>
+</div>
+</td>
+<td class="py-3 px-4 text-on-surface-variant">Oct 24, 2023, 09:55 AM</td>
+<td class="py-3 px-4 font-mono-sm">0m 12s</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-label-md font-label-md bg-outline-variant/30 text-on-surface-variant border border-outline-variant">Abandoned</span>
+</td>
+<td class="py-3 px-4 text-on-surface-variant text-center">-</td>
+<td class="py-3 px-4 text-right font-mono-sm text-on-surface-variant">₹0.00</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Pagination -->
+<div class="bg-surface px-4 py-3 border-t border-outline-variant flex items-center justify-between sm:px-6">
+<div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+<div>
+<p class="text-label-md text-on-surface-variant">
+                                Showing <span class="font-medium text-on-surface">1-10</span> of <span class="font-medium text-on-surface">124</span> calls
+                            </p>
+</div>
+<div>
+<nav aria-label="Pagination" class="isolate inline-flex -space-x-px rounded-md shadow-sm">
+<button class="relative inline-flex items-center rounded-l-md px-2 py-1.5 text-on-surface-variant ring-1 ring-inset ring-outline-variant hover:bg-surface-container focus:z-20 focus:outline-offset-0 transition-colors">
+<span class="sr-only">Previous</span>
+<span class="material-symbols-outlined text-[20px]" data-icon="chevron_left">chevron_left</span>
+</button>
+<button aria-current="page" class="relative z-10 inline-flex items-center bg-primary-container px-3 py-1.5 text-label-md font-label-md text-on-primary focus:z-20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-container">1</button>
+<button class="relative inline-flex items-center px-3 py-1.5 text-label-md font-label-md text-on-surface ring-1 ring-inset ring-outline-variant hover:bg-surface-container focus:z-20 focus:outline-offset-0 transition-colors">2</button>
+<button class="relative inline-flex items-center px-3 py-1.5 text-label-md font-label-md text-on-surface ring-1 ring-inset ring-outline-variant hover:bg-surface-container focus:z-20 focus:outline-offset-0 transition-colors">3</button>
+<span class="relative inline-flex items-center px-3 py-1.5 text-label-md font-label-md text-on-surface-variant ring-1 ring-inset ring-outline-variant">...</span>
+<button class="relative inline-flex items-center px-3 py-1.5 text-label-md font-label-md text-on-surface ring-1 ring-inset ring-outline-variant hover:bg-surface-container focus:z-20 focus:outline-offset-0 transition-colors">12</button>
+<button class="relative inline-flex items-center rounded-r-md px-2 py-1.5 text-on-surface-variant ring-1 ring-inset ring-outline-variant hover:bg-surface-container focus:z-20 focus:outline-offset-0 transition-colors">
+<span class="sr-only">Next</span>
+<span class="material-symbols-outlined text-[20px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</nav>
+</div>
+</div>
+</div>
+</div>
+<!-- DPDP Compliance Footer -->
+<footer class="mt-8 text-center pb-4">
+<div class="flex items-center justify-center gap-2 text-on-surface-variant text-label-md font-label-md mb-1">
+<span class="material-symbols-outlined text-[16px]" data-icon="lock">lock</span>
+<span>DPDP Compliant Data Handling</span>
+</div>
+<p class="text-[10px] text-outline">All call logs contain Protected Health Information (PHI) and are processed securely within India. Access is logged and monitored.</p>
+</footer>
+</main>
+</div>
+</body></html>
