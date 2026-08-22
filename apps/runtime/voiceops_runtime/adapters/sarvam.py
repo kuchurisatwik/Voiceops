@@ -189,7 +189,7 @@ class SarvamLLM(_SarvamBase):
     """
 
     def __init__(self, *, api_key: str | None, base_url: str = "https://api.sarvam.ai",
-                 model: str = "sarvam-m") -> None:
+                 model: str = "sarvam-30b") -> None:
         super().__init__(api_key=api_key, base_url=base_url)
         self._model = model
 

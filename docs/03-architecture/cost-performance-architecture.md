@@ -115,8 +115,13 @@ not permanent assumptions** (ADR-0005):
 |---|---|
 | STT | INR 30 / hour |
 | Bulbul v3 TTS | INR 30 / 10,000 characters |
-| Sarvam 105B LLM — input | INR 29.28 / 1M input tokens |
-| Sarvam 105B LLM — output | INR 73.20 / 1M output tokens |
+| Chat LLM — input (`sarvam-105b`) | INR 4 / 1M input tokens |
+| Chat LLM — output (`sarvam-105b`) | INR 16 / 1M output tokens |
+| Chat LLM — output (`sarvam-30b`, fast default) | ~INR 10 / 1M output tokens (cheaper) |
+
+The fast default model is `sarvam-30b`; `sarvam-105b` is a policy-gated fallback
+(ADR-0002, ADR-0004). Defaults use the (higher) 105b rates as a conservative
+ceiling.
 
 Telephony and infrastructure rates are likewise configured values. The cost
 simulator reads the **same** configuration, so simulations match runtime
@@ -158,25 +163,27 @@ few open turns, and responses stay short (1–2 sentences).
 - Telephony: INR 0.50 / min (configured).
 - STT: streaming over the full call, ~180 s.
 - TTS: agent speaks ~1,500 characters total (short responses).
-- Fast LLM used on ~4 open turns: ~3,200 input tokens, ~240 output tokens total.
+- Fast LLM (`sarvam-30b`) on ~4 open turns: ~3,200 input tokens, ~240 output tokens total.
 - Tools: 1 calendar booking (INR 0.20 configured).
 - Infra allocation: INR 0.50 (configured).
 
-**Breakdown:**
+**Breakdown** (LLM priced at the 105b ceiling rates, 4 in / 16 out per 1M):
 
 | Component | Calculation | INR |
 |---|---|---|
 | `telephony_cost` | 3 min × 0.50 | 1.50 |
 | `stt_cost` | 180 s = 0.05 h × 30 | 1.50 |
 | `tts_cost` | 1,500 / 10,000 × 30 | 4.50 |
-| `llm_input_cost` | 3,200 / 1,000,000 × 29.28 | 0.09 |
-| `llm_output_cost` | 240 / 1,000,000 × 73.20 | 0.02 |
+| `llm_input_cost` | 3,200 / 1,000,000 × 4 | 0.0128 |
+| `llm_output_cost` | 240 / 1,000,000 × 16 | 0.0038 |
 | `tool_cost` | 1 × 0.20 | 0.20 |
 | `infra_allocation` | configured | 0.50 |
-| **`total_estimated_cost`** | | **8.31** |
+| **`total_estimated_cost`** | | **≈ 8.22** |
 
-**Per connected minute:** 8.31 ÷ 3 ≈ **INR 2.77 / min** — inside the target band
-(3–4) with headroom below the warning threshold.
+**Per connected minute:** 8.22 ÷ 3 ≈ **INR 2.74 / min** — inside the target band
+(3–4) with headroom below the warning threshold. The LLM is a negligible fraction
+because the routing hierarchy keeps it off most turns *and* the fast model is
+cheap — TTS remains the dominant variable cost.
 
 **Reading the example:**
 

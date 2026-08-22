@@ -46,10 +46,12 @@ Current published Sarvam rates, treated as configuration values:
 |---|---|
 | STT | INR 30 / hour (= INR 0.50 / min) |
 | Bulbul v3 TTS | INR 30 / 10,000 characters |
-| Sarvam LLM input | INR 29.28 / M input tokens |
-| Sarvam LLM output | INR 73.20 / M output tokens |
+| Chat LLM input (`sarvam-105b`) | INR 4 / M input tokens |
+| Chat LLM output (`sarvam-105b`) | INR 16 / M output tokens |
+| Chat LLM output (`sarvam-30b`, fast default) | ~INR 10 / M output tokens |
 
-Telephony and infra are additional and provider/region dependent.
+The fast default is `sarvam-30b`; `sarvam-105b` is the policy-gated fallback
+(ADR-0004). Telephony and infra are additional and provider/region dependent.
 
 ## Illustrative cost-per-minute (structure, not a quote)
 
@@ -61,9 +63,9 @@ tool) and uses the fast LLM sparingly, with short responses (1–2 sentences):
 | Telephony | ~1.00 |
 | STT (~0.50/min) | ~0.50 |
 | TTS (short responses) | ~0.40 |
-| LLM (fast model, few turns) | ~0.40 |
+| LLM (fast `sarvam-30b`, few turns) | ~0.05 |
 | Tool + infra allocation | ~0.30 |
-| **Total** | **~2.6** |
+| **Total** | **~2.25** |
 
 This illustrates *how* the target band is reached — cheap routing + short responses
 keep a call inside INR 3–4. The exact figure comes from measured `usage_events` at
@@ -76,7 +78,7 @@ the configured rates, never from constants.
 - Internally, each connected minute costs the fleet-average INR figure above.
 - **Gross margin per minute (illustrative)** = customer effective INR/min − internal
   INR/min. Example: at an illustrative INR 7/min effective customer rate and ~INR
-  2.6/min internal cost, gross margin ≈ INR 4.4/min (~63%). Numbers are illustrative;
+  2.25/min internal cost, gross margin ≈ INR 4.75/min (~68%). Numbers are illustrative;
   the relationship (price comfortably above the cost band) is the point.
 - Because both the bill and the cost derive from the same `usage_events` at
   configured rates, margin is measurable per call and per tenant.

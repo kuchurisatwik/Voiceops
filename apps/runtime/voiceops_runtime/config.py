@@ -11,7 +11,8 @@ Read from environment variables:
   SARVAM_BASE_URL           -> default https://api.sarvam.ai
   SARVAM_STT_MODEL          -> default "saarika:v2.5"
   SARVAM_TTS_MODEL          -> default "bulbul:v3"
-  SARVAM_LLM_MODEL          -> default "sarvam-m"
+  SARVAM_LLM_MODEL          -> default "sarvam-30b" (fast, real-time)
+  SARVAM_LLM_FALLBACK_MODEL -> default "sarvam-105b" (policy-gated reasoning)
 
 Model names and defaults are configuration; confirm against current Sarvam docs
 when wiring credentials and override via env as needed.
@@ -50,7 +51,10 @@ class RuntimeConfig:
     sarvam_base_url: str = "https://api.sarvam.ai"
     sarvam_stt_model: str = "saarika:v2.5"
     sarvam_tts_model: str = "bulbul:v3"
-    sarvam_llm_model: str = "sarvam-105b"
+    # Fast default (real-time optimized, cheaper). The stronger reasoning model
+    # sarvam-105b is used only as a policy-gated fallback (ADR-0004).
+    sarvam_llm_model: str = "sarvam-30b"
+    sarvam_llm_fallback_model: str = "sarvam-105b"
 
     # Illustrative default provider rates are configured control-plane side
     # (provider_configs, ADR-0005); the runtime only reports usage.
@@ -68,7 +72,8 @@ class RuntimeConfig:
             sarvam_base_url=e.get("SARVAM_BASE_URL", "https://api.sarvam.ai"),
             sarvam_stt_model=e.get("SARVAM_STT_MODEL", "saarika:v2.5"),
             sarvam_tts_model=e.get("SARVAM_TTS_MODEL", "bulbul:v3"),
-            sarvam_llm_model=e.get("SARVAM_LLM_MODEL", "sarvam-105b"),
+            sarvam_llm_model=e.get("SARVAM_LLM_MODEL", "sarvam-30b"),
+            sarvam_llm_fallback_model=e.get("SARVAM_LLM_FALLBACK_MODEL", "sarvam-105b"),
         )
 
 

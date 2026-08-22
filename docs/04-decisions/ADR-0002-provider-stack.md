@@ -18,8 +18,11 @@ Primary providers for the first release:
 
 - **STT:** Sarvam (streaming).
 - **TTS:** Sarvam Bulbul v3 (streaming, telephony audio formats, per-language voices, pace control).
-- **LLM:** Sarvam LLM as the fast, low-cost default, behind the LLMProvider abstraction.
-  A stronger fallback model may be used only when routing policy permits (ADR-0004).
+- **LLM:** `sarvam-30b` as the fast, low-cost, real-time-optimized default, behind
+  the LLMProvider abstraction. `sarvam-105b` (a stronger reasoning model) is used
+  only as a policy-gated fallback when routing policy permits (ADR-0004). The
+  older `sarvam-m` is deprecated and rejected by the Chat Completions API, so it
+  is not used.
 - **Realtime runtime:** LiveKit Agents.
 - **Telephony:** provider abstraction supporting SIP + at least one managed India-capable provider.
 

@@ -30,10 +30,10 @@ def test_tts_cost_per_10k_chars():
 
 
 def test_llm_token_costs():
-    calc = ProviderCostCalculator()  # 29.28 in, 73.20 out per 1M
-    assert _close(calc.llm_input_cost(1_000_000), 29.28)
-    assert _close(calc.llm_output_cost(1_000_000), 73.20)
-    assert _close(calc.llm_input_cost(3_200), 0.0937, tol=1e-4)
+    calc = ProviderCostCalculator()  # current Sarvam chat: 4 in, 16 out per 1M
+    assert _close(calc.llm_input_cost(1_000_000), 4.0)
+    assert _close(calc.llm_output_cost(1_000_000), 16.0)
+    assert _close(calc.llm_input_cost(3_200), 0.0128, tol=1e-4)
 
 
 def test_telephony_infra_tool_costs():
@@ -132,8 +132,9 @@ def test_worked_three_minute_hindi_call_matches_docs():
     assert _close(state.tts_cost, 4.5)
     assert _close(state.tool_cost, 0.2)
     assert _close(state.infra_allocation, 0.5)
-    # Total ~ INR 8.31 over 3 minutes ≈ 2.77/min — inside the ADR-0003 target band.
-    assert _close(state.total_estimated_cost, 8.31, tol=1e-2)
+    # With current LLM rates (4 in / 16 out per 1M) the LLM cost is tiny, so the
+    # total is ~ INR 8.22 over 3 minutes ≈ 2.74/min — inside the ADR-0003 band.
+    assert _close(state.total_estimated_cost, 8.22, tol=1e-2)
     assert state.cost_per_minute(3) < 4.0  # within target band
 
 
