@@ -178,7 +178,8 @@ def test_full_platform_journey(client):
     routing = client.get("/v1/analytics/routing", headers=hdr).json()
     assert routing["total_turns"] >= 1
 
-    # 10. Operator dashboard is served (same-origin HTML).
-    dash = client.get("/dashboard")
-    assert dash.status_code == 200
-    assert "VoiceOps Dashboard" in dash.text
+    # 10. Operator console SPA is served (same-origin), and /dashboard redirects to it.
+    shell = client.get("/app/")
+    assert shell.status_code == 200
+    assert "<title>VoiceOps</title>" in shell.text
+    assert client.get("/dashboard", follow_redirects=False).status_code in (307, 308)

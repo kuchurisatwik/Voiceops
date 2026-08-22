@@ -1,13 +1,14 @@
 """VoiceOps control-plane API application factory."""
+import pathlib
 import time
 import uuid
 
 from fastapi import FastAPI, Query, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
-from app.dashboard import DASHBOARD_HTML
 from app.logging_config import configure_logging
 from app.observability import metrics
 from app.routers import (
@@ -104,10 +105,10 @@ def create_app() -> FastAPI:
         """Prometheus exposition endpoint (in-process registry for now)."""
         return metrics.render()
 
-    @app.get("/dashboard", tags=["system"], response_class=HTMLResponse)
-    def dashboard() -> str:
-        """Serve the dependency-free operator dashboard (same-origin, no CORS)."""
-        return DASHBOARD_HTML
+    @app.get("/dashboard", tags=["system"])
+    def dashboard() -> RedirectResponse:
+        """Backwards-compat: the dashboard now lives at the full console (/app)."""
+        return RedirectResponse(url="/app/")
 
     configure_logging()
 
@@ -134,6 +135,11 @@ def create_app() -> FastAPI:
     app.include_router(billing.router)
     app.include_router(compliance.router)
     app.include_router(members.router)
+
+    # Same-origin operator console (Stitch-designed SPA). html=True serves
+    # index.html at /app/; hash routing handles deep links client-side.
+    web_dir = pathlib.Path(__file__).parent / "web"
+    app.mount("/app", StaticFiles(directory=str(web_dir), html=True), name="app")
     return app
 
 
