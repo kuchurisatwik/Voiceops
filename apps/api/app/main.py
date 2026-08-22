@@ -16,9 +16,11 @@ from app.routers import (
     auth,
     billing,
     calls,
+    compliance,
     events,
     goals,
     knowledge,
+    members,
     phone_numbers,
     tools,
 )
@@ -130,6 +132,8 @@ def create_app() -> FastAPI:
     app.include_router(knowledge.router)
     app.include_router(analytics.router)
     app.include_router(billing.router)
+    app.include_router(compliance.router)
+    app.include_router(members.router)
     return app
 
 

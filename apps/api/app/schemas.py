@@ -375,3 +375,38 @@ class InvoiceGenerateRequest(BaseModel):
 
     period_start: datetime | None = None
     period_end: datetime | None = None
+
+
+# --- Compliance / retention (R5) --------------------------------------------
+
+class RetentionRunOut(BaseModel):
+    recordings_deleted: int
+    transcripts_deleted: int
+
+
+class CustomerDeletionOut(BaseModel):
+    customer_id: str
+    memories_deleted: int
+
+
+# --- Members / workspace roles (R5) -----------------------------------------
+
+_MEMBER_ROLES = "^(owner|admin|agent_manager|analyst|viewer)$"
+
+
+class MemberOut(BaseModel):
+    id: str
+    user_id: str
+    email: str
+    role: str
+    created_at: datetime
+
+
+class MemberInvite(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=200)
+    role: str = Field(pattern=_MEMBER_ROLES)
+
+
+class MemberRoleUpdate(BaseModel):
+    role: str = Field(pattern=_MEMBER_ROLES)
