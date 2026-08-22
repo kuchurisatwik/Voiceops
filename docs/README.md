@@ -20,7 +20,7 @@ the version in this numbered structure wins. Superseded documents live in
 | `06-api/` | API specification, webhook/event spec, database/data model |
 | `07-security/` | Security architecture, threat/risk register, access control, incident response, data retention |
 | `08-compliance/` | Privacy, DPA, subprocessors, SOC 2 readiness controls |
-| `09-devops/` | Development guide, deployment, CI/CD, runbooks |
+| `09-devops/` | Development guide, deployment, CI/CD, runbooks, feature guide, cost breakdown, verification report |
 | `10-business/` | Pricing, unit economics, capacity planning |
 
 ## Reading order for newcomers
