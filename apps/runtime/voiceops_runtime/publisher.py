@@ -33,5 +33,7 @@ class EventPublisher:
                 "X-Timestamp": timestamp,
             },
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 (trusted internal URL)
+        # Trusted internal control-plane URL from config (http/https only); the
+        # request body is HMAC-signed. Not user-controlled. B310 not applicable.
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310  # nosec B310
             return json.loads(resp.read().decode("utf-8"))

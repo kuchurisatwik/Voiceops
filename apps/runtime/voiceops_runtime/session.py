@@ -1,17 +1,35 @@
-"""Call session orchestrator (Phase 1 skeleton).
+"""Streaming call-session orchestrator (R1, ADR-0006).
 
-Runs the streaming pipeline shape for a single call:
+Runs the streaming pipeline for a single call:
 
-  answer -> DISCLOSURE (non-skippable) -> [STT -> LLM -> TTS -> play]* -> hangup
+  answer -> DISCLOSURE (per-language, non-skippable)
+         -> [ streaming STT -> route -> streamed LLM -> chunk TTS -> play ]*
+         -> transcript.ready / recording.ready -> hangup -> call.ended
 
-and publishes durable events at each meaningful step. The disclosure step is
-mandatory (decision Q-004): the agent announces it is an AI assistant and that
-the call may be recorded, before any conversation. This is enforced structurally
-here — the conversation loop cannot start until disclosure has played.
+and publishes fine-grained durable events at each stage. Two invariants:
+
+* **Disclosure first (ADR-0001 / Q-004).** The per-language AI + recording
+  disclosure is played before any conversation; the loop cannot start until it
+  has played.
+* **Speak on the first chunk (ADR-0006).** TTS audio is streamed to telephony as
+  soon as the first response chunk is ready, and TTFA (final transcript -> first
+  audio) is measured per turn.
+
+Usage (STT seconds, TTS characters, LLM tokens, telephony minutes, tool calls)
+is accumulated and sent on ``call.ended`` so the control plane derives cost from
+usage at configured rates (ADR-0005) — the runtime never prices anything itself.
+
+R1 routing note: the full routing hierarchy (ADR-0004) lands in R2. In R1 the
+runtime uses the LLM per turn but already records a ``routing_strategy`` on
+``intent.detected`` so the event contract is stable when routing arrives.
 """
+from __future__ import annotations
+
 import uuid
+from dataclasses import dataclass, field
 
 from voiceops_runtime.providers import (
+    Language,
     LLMProvider,
     STTProvider,
     TelephonyProvider,
@@ -19,92 +37,201 @@ from voiceops_runtime.providers import (
     TTSProvider,
 )
 from voiceops_runtime.publisher import EventPublisher
+from voiceops_runtime.voices import DEFAULT_VOICE_MAP, VoiceMap
 
-DISCLOSURE_TEXT = (
-    "Hello, you're speaking with an AI assistant for the clinic. "
-    "This call may be recorded for quality and record-keeping. How can I help you today?"
-)
+# Per-language spoken AI + recording disclosure (ADR-0001, Q-004). Configuration
+# in production (resolved per tenant/agent/language); illustrative defaults here.
+DISCLOSURE_BY_LANGUAGE = {
+    Language.INDIAN_ENGLISH.value: (
+        "Hi, you're speaking with an AI assistant for the clinic. "
+        "This call may be recorded. How can I help you today?"
+    ),
+    Language.HINDI.value: (
+        "Namaste, main clinic ka AI assistant hoon. "
+        "Yeh call record ho sakti hai. Main aapki kaise madad karun?"
+    ),
+    Language.TELUGU.value: (
+        "Namaskaram, nenu clinic AI assistant ni. "
+        "Ee call record avvachu. Meeku ela sahayam cheyagalanu?"
+    ),
+}
 
 
+def _word_count(text: str) -> int:
+    return len(text.split())
+
+
+@dataclass
+class _Usage:
+    """Raw measured usage, sent to the control plane for pricing (ADR-0005)."""
+
+    stt_seconds: float = 0.0
+    tts_characters: int = 0
+    llm_input_tokens: int = 0
+    llm_output_tokens: int = 0
+    telephony_minutes: float = 0.0
+    infra_minutes: float = 0.0
+    tool_invocations: int = 0
+
+    def as_payload(self) -> dict:
+        return {
+            "stt_seconds": round(self.stt_seconds, 3),
+            "tts_characters": self.tts_characters,
+            "llm_input_tokens": self.llm_input_tokens,
+            "llm_output_tokens": self.llm_output_tokens,
+            "telephony_minutes": round(self.telephony_minutes, 3),
+            "infra_minutes": round(self.infra_minutes, 3),
+            "tool_invocations": self.tool_invocations,
+        }
+
+
+@dataclass
 class CallSession:
-    def __init__(
-        self,
-        *,
-        organization_id: str,
-        agent_id: str,
-        from_number: str,
-        to_number: str,
-        stt: STTProvider,
-        llm: LLMProvider,
-        tts: TTSProvider,
-        telephony: TelephonyProvider,
-        publisher: EventPublisher,
-        system_prompt: str = "You are a helpful dental clinic assistant.",
-    ) -> None:
+    organization_id: str
+    agent_id: str
+    from_number: str
+    to_number: str
+    stt: STTProvider
+    llm: LLMProvider
+    tts: TTSProvider
+    telephony: TelephonyProvider
+    publisher: EventPublisher
+    voice_map: VoiceMap = field(default_factory=lambda: DEFAULT_VOICE_MAP)
+    greeting_language: str = Language.INDIAN_ENGLISH.value
+    system_prompt: str = "You are a helpful dental clinic assistant. Keep replies to 1-2 short sentences."
+
+    def __post_init__(self) -> None:
         self.call_id = str(uuid.uuid4())
-        self.org = organization_id
-        self.agent_id = agent_id
-        self.from_number = from_number
-        self.to_number = to_number
-        self.stt, self.llm, self.tts = stt, llm, tts
-        self.telephony = telephony
-        self.publisher = publisher
-        self.system_prompt = system_prompt
+        self.session_id = str(uuid.uuid4())
         self.history: list[dict] = []
         self.segments: list[TranscriptSegment] = []
-        self._clock = 0
+        self.usage = _Usage()
+        self._clock = 0  # deterministic virtual clock (ms)
+        self.last_ttfa_ms: int | None = None
 
-    def _emit(self, event_type: str, payload: dict | None = None, **extra) -> None:
+    # --- event helper -------------------------------------------------------
+
+    def _emit(self, event_type: str, payload: dict | None = None, *, latency_ms: int | None = None) -> None:
         self.publisher.publish(
             {
-                "organization_id": self.org,
+                "event_id": str(uuid.uuid4()),
+                "organization_id": self.organization_id,
                 "call_id": self.call_id,
+                "session_id": self.session_id,
                 "agent_id": self.agent_id,
                 "from_number": self.from_number,
                 "to_number": self.to_number,
                 "direction": "inbound",
                 "event_type": event_type,
                 "payload": payload or {},
-                **extra,
+                "latency_ms": latency_ms,
             }
         )
 
-    def _speak(self, speaker: str, text: str) -> None:
-        start = self._clock
-        self._clock += max(1, len(text) * 40)  # rough ms estimate
-        self.segments.append(TranscriptSegment(speaker, text, start, self._clock))
-        if speaker == "agent":
-            self.telephony.play(self.call_id, self.tts.synthesize(text))
+    def _tick(self, ms: int) -> None:
+        self._clock += ms
+
+    # --- speaking (streamed TTS -> telephony) -------------------------------
+
+    def _speak(self, text: str, language: str) -> int:
+        """Synthesize + play ``text`` streaming; return ms to first audio chunk."""
+        voice = self.voice_map.resolve(language)
+        self._emit("tts.started", {"provider": voice.provider, "voice": voice.voice, "language": language})
+        chunks = self.tts.stream_synthesize(text, voice=voice.voice, language=language)
+
+        first_audio_ms: int | None = None
+        played: list[bytes] = []
+        for chunk in chunks:
+            if first_audio_ms is None:
+                self._tick(120)  # time to first synthesized chunk (virtual)
+                first_audio_ms = self._clock
+                self._emit("tts.first_audio", {"provider": voice.provider}, latency_ms=120)
+            else:
+                self._tick(20)
+            played.append(chunk)
+
+        self.telephony.play(self.call_id, played)
+        self.usage.tts_characters += len(text)
+        start = first_audio_ms if first_audio_ms is not None else self._clock
+        self.segments.append(
+            TranscriptSegment("agent", text, language, start, self._clock)
+        )
+        self._emit("tts.completed", {"provider": voice.provider, "chars": len(text)})
+        return first_audio_ms if first_audio_ms is not None else 0
+
+    # --- main loop ----------------------------------------------------------
 
     def run(self, max_turns: int = 6) -> str:
         self.telephony.answer(self.call_id)
-        self._emit("call.started")
+        self._emit("call.started", {"from_number": self.from_number, "to_number": self.to_number})
+        self._emit("call.connected", {"provider": "telephony-sip"})
 
-        # Mandatory disclosure before any conversation (Q-004).
-        self._speak("agent", DISCLOSURE_TEXT)
-        self._emit("call.disclosure_played")
+        # Mandatory per-language disclosure before any conversation.
+        self._speak(DISCLOSURE_BY_LANGUAGE[self.greeting_language], self.greeting_language)
+        self._emit("call.disclosure_played", {"language": self.greeting_language})
 
         for _ in range(max_turns):
-            caller_text = self.stt.transcribe(b"<audio>")
-            if not caller_text:
-                break
-            self.history.append({"role": "caller", "text": caller_text})
-            self._speak("caller", caller_text)
+            # 1) Streaming STT for the caller turn.
+            self._emit("stt.started")
+            language = self.greeting_language
+            got_final = False
+            for res in self.stt.stream_transcribe([b"<audio>"]):
+                if res.is_final:
+                    got_final = True
+                    language = res.language
+                    self._tick(200)  # STT finalization (virtual)
+                    self.usage.stt_seconds += max(1.0, _word_count(res.text) * 0.4)
+                    self.segments.append(
+                        TranscriptSegment("caller", res.text, language, self._clock, self._clock)
+                    )
+                    self.history.append({"role": "caller", "text": res.text})
+                    self._emit(
+                        "stt.completed",
+                        {"language": language, "text_len": len(res.text)},
+                        latency_ms=200,
+                    )
+            if not got_final:
+                break  # caller had nothing more to say
+            turn_end_clock = self._clock
 
-            reply = self.llm.respond(self.system_prompt, self.history)
+            # 2) Route the turn. R1 uses the LLM; R2 adds the full hierarchy.
+            self._emit("intent.detected", {"routing_strategy": "fast_llm", "language": language})
+
+            # 3) Streamed LLM -> chunk-level TTS. Speak on the first sentence.
+            self._emit("llm.started", {"provider": "sarvam-llm", "route": "fast"})
+            self.usage.llm_input_tokens += int(sum(_word_count(m["text"]) for m in self.history) * 1.3)
+            reply_parts: list[str] = []
+            first_audio_at: int | None = None
+            for sentence in self.llm.stream_respond(self.system_prompt, self.history):
+                reply_parts.append(sentence)
+                audio_ms = self._speak(sentence, language)
+                if first_audio_at is None:
+                    first_audio_at = audio_ms
+            reply = " ".join(reply_parts)
+            self.usage.llm_output_tokens += int(_word_count(reply) * 1.3)
             self.history.append({"role": "agent", "text": reply})
-            self._speak("agent", reply)
+            self._emit("llm.completed", {"provider": "sarvam-llm", "route": "fast"})
+
+            # TTFA for the turn = first agent audio - caller turn end.
+            if first_audio_at is not None:
+                self.last_ttfa_ms = first_audio_at - turn_end_clock
 
             if "goodbye" in reply.lower():
                 break
+            if hasattr(self.stt, "has_more") and not self.stt.has_more():
+                break
 
-        # Publish transcript + recording metadata, then end the call.
+        # Finalize: telephony minutes from the virtual clock, then durable records.
+        self.usage.telephony_minutes = round(self._clock / 60000, 3)
+        self.usage.infra_minutes = self.usage.telephony_minutes
+
         self._emit(
             "call.transcript.ready",
             {
-                "language": "en",
+                "language": self.greeting_language,
                 "segments": [
-                    {"speaker": s.speaker, "text": s.text, "start_ms": s.start_ms, "end_ms": s.end_ms}
+                    {"speaker": s.speaker, "text": s.text, "language": s.language,
+                     "start_ms": s.start_ms, "end_ms": s.end_ms}
                     for s in self.segments
                 ],
             },
@@ -113,7 +240,11 @@ class CallSession:
         self.telephony.hangup(self.call_id)
         self._emit(
             "call.ended",
-            {"status": "completed", "outcome": "handled"},
-            cost_estimate=round(self._clock / 60000 * 3.0, 4),  # toy cost model
+            {
+                "status": "completed",
+                "outcome": "handled",
+                "duration_ms": self._clock,
+                "usage": self.usage.as_payload(),
+            },
         )
         return self.call_id

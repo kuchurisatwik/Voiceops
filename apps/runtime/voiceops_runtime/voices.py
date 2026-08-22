@@ -1,0 +1,59 @@
+"""Per-language voice mapping (ADR-0001, ADR-0002).
+
+A single global voice for all languages is not acceptable. An agent carries a
+structured language → (voice, provider) mapping; the runtime resolves the voice
+for the caller's detected/selected language at synthesis time. Mappings are
+configuration (resolved from the deployed agent version), never hard-coded.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from voiceops_runtime.providers import Language
+
+
+@dataclass(frozen=True)
+class VoiceChoice:
+    voice: str
+    provider: str = "sarvam"
+
+
+class VoiceMap:
+    """Resolves a VoiceChoice for a language, with a safe default fallback."""
+
+    def __init__(self, mapping: dict[str, VoiceChoice], default_language: str = Language.INDIAN_ENGLISH.value) -> None:
+        if default_language not in mapping:
+            raise ValueError("default_language must be present in the mapping")
+        self._mapping = dict(mapping)
+        self._default_language = default_language
+
+    def resolve(self, language: str) -> VoiceChoice:
+        """Return the voice for ``language``, falling back to the default voice."""
+        return self._mapping.get(language, self._mapping[self._default_language])
+
+    @property
+    def languages(self) -> list[str]:
+        return list(self._mapping.keys())
+
+    @classmethod
+    def from_config(cls, config: dict) -> VoiceMap:
+        """Build from a plain dict (as stored in agent_versions.voice_config).
+
+        Shape: {"default_language": "en-IN",
+                 "languages": {"te": {"voice": "...", "provider": "sarvam"}, ...}}
+        """
+        langs = {
+            lang: VoiceChoice(voice=v["voice"], provider=v.get("provider", "sarvam"))
+            for lang, v in config["languages"].items()
+        }
+        return cls(langs, default_language=config.get("default_language", Language.INDIAN_ENGLISH.value))
+
+
+# A sensible default mapping for the launch vertical (illustrative voice ids).
+DEFAULT_VOICE_MAP = VoiceMap(
+    {
+        Language.TELUGU.value: VoiceChoice(voice="bulbul-te-1"),
+        Language.HINDI.value: VoiceChoice(voice="bulbul-hi-1"),
+        Language.INDIAN_ENGLISH.value: VoiceChoice(voice="bulbul-en-in-1"),
+    }
+)
