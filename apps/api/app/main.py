@@ -1,10 +1,15 @@
 """VoiceOps control-plane API application factory."""
+import time
+import uuid
+
 from fastapi import FastAPI, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
+from app.dashboard import DASHBOARD_HTML
 from app.logging_config import configure_logging
+from app.observability import metrics
 from app.routers import (
     agents,
     analytics,
@@ -17,6 +22,9 @@ from app.routers import (
     tools,
 )
 from app.storage import LocalSignedUrlProvider
+
+# Header used to correlate a request across logs/metrics/traces.
+REQUEST_ID_HEADER = "X-Request-ID"
 
 # Reject request bodies larger than this to limit abuse/DoS (G-9).
 MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
@@ -45,6 +53,33 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class ObservabilityMiddleware(BaseHTTPMiddleware):
+    """Assign a request id, record request count + latency, echo the id back.
+
+    Keeps a stable correlation id on every response so logs/metrics/traces can be
+    joined. This is the seam where OpenTelemetry spans get created in production.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        request_id = request.headers.get(REQUEST_ID_HEADER) or uuid.uuid4().hex
+        request.state.request_id = request_id
+        start = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        # Route template (not the raw path) keeps label cardinality bounded.
+        route = request.scope.get("route")
+        path = getattr(route, "path", request.url.path)
+        metrics.inc(
+            "voiceops_http_requests_total",
+            method=request.method,
+            path=path,
+            status=str(response.status_code),
+        )
+        metrics.observe("voiceops_http_request_duration_ms", elapsed_ms)
+        response.headers[REQUEST_ID_HEADER] = request_id
+        return response
+
+
 def create_app() -> FastAPI:
     # Loading settings triggers the weak-secret startup guard (CR-2). In a
     # deployed environment with a default/short key this raises before serving.
@@ -55,10 +90,21 @@ def create_app() -> FastAPI:
         description="Control plane for the VoiceOps AI voice-agent platform (Phase 0).",
     )
     app.add_middleware(SecurityMiddleware)
+    app.add_middleware(ObservabilityMiddleware)
 
     @app.get("/health", tags=["system"])
     def health() -> dict:
         return {"status": "ok", "environment": settings.environment}
+
+    @app.get("/metrics", tags=["system"], response_class=PlainTextResponse)
+    def prometheus_metrics() -> str:
+        """Prometheus exposition endpoint (in-process registry for now)."""
+        return metrics.render()
+
+    @app.get("/dashboard", tags=["system"], response_class=HTMLResponse)
+    def dashboard() -> str:
+        """Serve the dependency-free operator dashboard (same-origin, no CORS)."""
+        return DASHBOARD_HTML
 
     configure_logging()
 
