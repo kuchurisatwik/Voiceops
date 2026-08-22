@@ -344,3 +344,33 @@ class ToolExecution(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_estimate: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class Goal(Base):
+    """A per-agent objective/outcome (e.g. 'appointment booked', 'FAQ answered')."""
+
+    __tablename__ = "goals"
+    __table_args__ = (UniqueConstraint("organization_id", "agent_id", "name", name="uq_goal_org_agent_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    agent_id: Mapped[str] = mapped_column(String(36), ForeignKey("agents.id"), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class GoalResult(Base):
+    """Outcome of a goal for a specific call (append-oriented)."""
+
+    __tablename__ = "goal_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    goal_id: Mapped[str] = mapped_column(String(36), ForeignKey("goals.id"), index=True, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    achieved: Mapped[bool] = mapped_column(default=False, nullable=False)
+    detail_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

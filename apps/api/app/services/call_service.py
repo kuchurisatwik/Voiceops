@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.cost import ProviderCostCalculator, UsageAccumulator
-from app.models import Call, CallEvent, CallStatus, Recording, Transcript
+from app.models import Call, CallEvent, CallStatus, Goal, GoalResult, Recording, Transcript
 from app.pricing_repo import load_pricing
 from app.storage import build_object_key
 
@@ -88,6 +88,26 @@ def apply_event(db: Session, event) -> Call:
         # Track the latest detected/selected language for the call.
         if payload.get("language"):
             call.language = payload["language"]
+    elif et == "goal.result":
+        # Record a per-call goal outcome, but only for a goal owned by this tenant.
+        goal_id = payload.get("goal_id")
+        goal = (
+            db.query(Goal)
+            .filter(Goal.id == goal_id, Goal.organization_id == event.organization_id)
+            .first()
+            if goal_id
+            else None
+        )
+        if goal is not None:
+            db.add(
+                GoalResult(
+                    organization_id=event.organization_id,
+                    goal_id=goal.id,
+                    call_id=call.id,
+                    achieved=bool(payload.get("achieved", False)),
+                    detail_json=json.dumps(payload.get("detail")) if payload.get("detail") else None,
+                )
+            )
     elif et == "call.transcript.ready":
         db.add(
             Transcript(

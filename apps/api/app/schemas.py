@@ -215,3 +215,34 @@ class InternalToolExecute(BaseModel):
     call_id: str | None = None
     idempotency_key: str | None = None
     confirmed: bool = False
+
+
+# --- Goals ------------------------------------------------------------------
+
+class GoalCreate(BaseModel):
+    # organization_id derived from the token; agent_id is validated for ownership.
+    agent_id: str
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+
+
+class GoalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    agent_id: str
+    name: str
+    description: str | None
+    created_at: datetime
+
+
+class GoalResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    goal_id: str
+    call_id: str
+    achieved: bool
+    detail_json: str | None
+    created_at: datetime
