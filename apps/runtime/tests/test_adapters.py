@@ -8,6 +8,7 @@ import base64
 
 import pytest
 
+from voiceops_runtime.adapters.sarvam import build_multipart, parse_sse_stream
 from voiceops_runtime.config import (
     BCP47_BY_LANGUAGE,
     ProviderNotConfigured,
@@ -138,3 +139,72 @@ def test_sarvam_llm_builds_messages_and_streams():
     assert "".join(out) == "We're open 9 to 6."
     assert captured["messages"][0] == {"role": "system", "content": "be concise"}
     assert captured["messages"][1] == {"role": "user", "content": "hours?"}
+
+
+# --- Pure helpers: multipart builder + SSE parser ---------------------------
+
+def test_build_multipart_encodes_field_and_file():
+    body, content_type = build_multipart(
+        {"model": "saarika:v2.5"},
+        file_field="file",
+        filename="audio.wav",
+        file_bytes=b"RIFFxxxx",
+        file_content_type="audio/wav",
+    )
+    assert content_type.startswith("multipart/form-data; boundary=----voiceops")
+    boundary = content_type.split("boundary=")[1]
+    assert boundary.encode() in body
+    assert b'name="model"' in body and b"saarika:v2.5" in body
+    assert b'name="file"; filename="audio.wav"' in body
+    assert b"Content-Type: audio/wav" in body
+    assert b"RIFFxxxx" in body
+    assert body.rstrip().endswith(f"--{boundary}--".encode())
+
+
+def test_parse_sse_stream_extracts_content_deltas():
+    lines = [
+        'data: {"choices":[{"delta":{"content":"We\'re open "}}]}',
+        "",  # keep-alive / blank
+        ': comment line',
+        'data: {"choices":[{"delta":{"content":"9 to 6."}}]}',
+        'data: [DONE]',
+        'data: {"choices":[{"delta":{"content":"IGNORED after DONE"}}]}',
+    ]
+    assert list(parse_sse_stream(lines)) == ["We're open ", "9 to 6."]
+
+
+def test_parse_sse_stream_skips_malformed_and_empty_content():
+    lines = [
+        'data: not-json',
+        'data: {"choices":[{"delta":{}}]}',      # no content
+        'data: {"choices":[{"delta":{"content":""}}]}',  # empty content
+        'data: {"choices":[{"delta":{"content":"ok"}}]}',
+    ]
+    assert list(parse_sse_stream(lines)) == ["ok"]
+
+
+def test_sarvam_stt_real_transcribe_builds_multipart(monkeypatch):
+    """SarvamSTT._transcribe posts multipart and parses the response (network stubbed)."""
+    from voiceops_runtime.adapters import sarvam as sarvam_mod
+
+    captured = {}
+
+    class FakeResp:
+        def __init__(self, data): self._data = data
+        def read(self): return self._data
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, timeout=30):
+        captured["url"] = req.full_url
+        captured["ctype"] = req.headers.get("Content-type")
+        captured["has_key"] = any(k.lower() == "api-subscription-key" for k in req.headers)
+        return FakeResp(b'{"transcript":"hello","language_code":"en-IN"}')
+
+    monkeypatch.setattr(sarvam_mod.urllib.request, "urlopen", fake_urlopen)
+    stt = sarvam_mod.SarvamSTT(api_key="sk-test")
+    results = list(stt.stream_transcribe([b"RIFF", b"data"]))
+    assert results[0].text == "hello" and results[0].language == "en-IN"
+    assert captured["url"].endswith("/speech-to-text")
+    assert captured["ctype"].startswith("multipart/form-data; boundary=")
+    assert captured["has_key"] is True

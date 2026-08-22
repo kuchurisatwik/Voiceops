@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import urllib.request
+import uuid
 from collections.abc import Iterable, Iterator
 
 from voiceops_runtime.config import (
@@ -36,6 +37,55 @@ def _bcp47(language: str) -> str:
     return BCP47_BY_LANGUAGE.get(language, "en-IN")
 
 
+# --- Pure helpers (unit-tested without network) -----------------------------
+
+def build_multipart(fields: dict[str, str], *, file_field: str, filename: str,
+                    file_bytes: bytes, file_content_type: str = "audio/wav") -> tuple[bytes, str]:
+    """Build a multipart/form-data body. Returns (body, content_type_header).
+
+    Pure and dependency-free so the request encoding is testable.
+    """
+    boundary = f"----voiceops{uuid.uuid4().hex}"
+    crlf = b"\r\n"
+    parts: list[bytes] = []
+    for name, value in fields.items():
+        parts.append(f"--{boundary}".encode())
+        parts.append(f'Content-Disposition: form-data; name="{name}"'.encode())
+        parts.append(b"")
+        parts.append(str(value).encode("utf-8"))
+    parts.append(f"--{boundary}".encode())
+    parts.append(
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"'.encode()
+    )
+    parts.append(f"Content-Type: {file_content_type}".encode())
+    parts.append(b"")
+    body = crlf.join(parts) + crlf + file_bytes + crlf + f"--{boundary}--".encode() + crlf
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def parse_sse_stream(lines: Iterable[str]) -> Iterator[str]:
+    """Parse an OpenAI-style SSE chat stream into content deltas.
+
+    Each event is a ``data: {json}`` line; ``data: [DONE]`` ends the stream.
+    Non-content / keep-alive lines are ignored. Pure and testable.
+    """
+    for raw in lines:
+        line = raw.strip()
+        if not line or not line.startswith("data:"):
+            continue
+        payload = line[len("data:"):].strip()
+        if payload == "[DONE]":
+            break
+        try:
+            obj = json.loads(payload)
+            delta = obj["choices"][0].get("delta", {})
+            content = delta.get("content")
+        except (ValueError, KeyError, IndexError):
+            continue
+        if content:
+            yield content
+
+
 class _SarvamBase:
     def __init__(self, *, api_key: str | None, base_url: str = "https://api.sarvam.ai") -> None:
         if not api_key:
@@ -46,15 +96,14 @@ class _SarvamBase:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
 
-    def _headers(self) -> dict[str, str]:
-        return {"api-subscription-key": self._api_key, "Content-Type": "application/json"}
+    def _auth_headers(self) -> dict[str, str]:
+        return {"api-subscription-key": self._api_key}
 
     def _post_json(self, path: str, payload: dict) -> dict:
         """POST JSON and return the parsed JSON response. Overridable in tests."""
         data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            f"{self._base_url}{path}", data=data, method="POST", headers=self._headers()
-        )
+        headers = {**self._auth_headers(), "Content-Type": "application/json"}
+        req = urllib.request.Request(f"{self._base_url}{path}", data=data, method="POST", headers=headers)
         # Trusted provider URL from config (https); body is our own JSON.
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
             return json.loads(resp.read().decode("utf-8"))
@@ -102,15 +151,25 @@ class SarvamSTT(_SarvamBase):
         self._default_language = default_language
 
     def _transcribe(self, audio_bytes: bytes) -> dict:
-        """Send audio for transcription. Overridable in tests.
+        """POST audio (multipart/form-data) to /speech-to-text; return parsed JSON.
 
-        The REST STT endpoint is multipart/form-data (file upload). That wiring
-        is completed against a live key; kept as a clear seam here.
+        Overridable in tests. Sends the audio as a WAV file part plus the model
+        field. Sarvam returns {transcript, language_code, request_id}.
         """
-        raise NotImplementedError(
-            "SarvamSTT REST multipart upload is wired when a live SARVAM_API_KEY "
-            "and audio capture are available. Override _transcribe in tests."
+        body, content_type = build_multipart(
+            {"model": self._model},
+            file_field="file",
+            filename="audio.wav",
+            file_bytes=audio_bytes,
+            file_content_type="audio/wav",
         )
+        headers = {**self._auth_headers(), "Content-Type": content_type}
+        req = urllib.request.Request(
+            f"{self._base_url}/speech-to-text", data=body, method="POST", headers=headers
+        )
+        # Trusted provider URL from config (https); body is our own audio upload.
+        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
+            return json.loads(resp.read().decode("utf-8"))
 
     def stream_transcribe(self, audio: Iterable[bytes]) -> Iterator[STTResult]:
         buffer = b"".join(audio)
@@ -135,16 +194,21 @@ class SarvamLLM(_SarvamBase):
         self._model = model
 
     def _chat(self, messages: list[dict]) -> Iterator[str]:
-        """Yield response text chunks. Overridable in tests.
+        """POST /v1/chat/completions (stream=true); yield content deltas.
 
-        Live wiring posts to /v1/chat/completions (stream=true) and parses SSE
-        ``data:`` lines into content deltas. Kept as a clear seam until a live
-        key is available.
+        Overridable in tests. Opens the streaming connection and delegates SSE
+        parsing to ``parse_sse_stream`` (pure + tested).
         """
-        raise NotImplementedError(
-            "SarvamLLM chat streaming is wired when a live SARVAM_API_KEY is "
-            "available. Override _chat in tests."
+        payload = {"model": self._model, "messages": messages, "stream": True}
+        data = json.dumps(payload).encode("utf-8")
+        headers = {**self._auth_headers(), "Content-Type": "application/json", "Accept": "text/event-stream"}
+        req = urllib.request.Request(
+            f"{self._base_url}/v1/chat/completions", data=data, method="POST", headers=headers
         )
+        # Trusted provider URL from config (https); body is our own JSON.
+        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310  # nosec B310
+            lines = (raw.decode("utf-8", errors="ignore") for raw in resp)
+            yield from parse_sse_stream(lines)
 
     def stream_respond(self, system_prompt: str, context: list[dict]) -> Iterator[str]:
         messages = [{"role": "system", "content": system_prompt}]
