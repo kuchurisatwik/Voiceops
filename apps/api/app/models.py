@@ -297,3 +297,50 @@ class ProviderConfig(Base):
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class ToolDefinition(Base):
+    """Tenant-scoped registry entry for a tool the agent may invoke.
+
+    The LLM never touches a database; it proposes a tool call and the Tool
+    Gateway (app.tools.gateway) validates authorization, input schema,
+    idempotency, timeout, and cost before executing (05-ai/tool-specification).
+    """
+
+    __tablename__ = "tool_definitions"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_tool_org_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # calendar | human_transfer | webhook
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    input_schema_json: Mapped[str | None] = mapped_column(Text, nullable=True)   # {"required": [...]}
+    output_schema_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # {"properties": {...}}
+    enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    high_risk: Mapped[bool] = mapped_column(default=False, nullable=False)  # requires confirmation/approval
+    timeout_ms: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    cost_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)     # per-invocation cost (cost_policy)
+    config_json: Mapped[str | None] = mapped_column(Text, nullable=True)     # handler config (e.g. webhook url ref)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ToolExecution(Base):
+    """Append-only log of every tool invocation (validated server-side)."""
+
+    __tablename__ = "tool_executions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_definitions.id"), index=True, nullable=False)
+    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)  # succeeded|failed|denied|timeout
+    arguments_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # sanitized
+    output_json: Mapped[str | None] = mapped_column(Text, nullable=True)     # sanitized
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_estimate: Mapped[float | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
