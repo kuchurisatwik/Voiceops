@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     recording_retention_days: int = 90
     # Public base URL used when minting signed recording URLs.
     public_base_url: str = "http://localhost:8000"
+    # Optional Redis/Valkey URL for shared state (rate limits, replay cache,
+    # toll-fraud counters). When unset, in-process backends are used — correct
+    # for a single instance and tests; production sets this for multi-instance.
+    redis_url: str | None = None
 
     @property
     def is_production_like(self) -> bool:

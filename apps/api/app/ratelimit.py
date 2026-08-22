@@ -1,47 +1,19 @@
 """Brute-force / rate-limit protection (G-4).
 
-A simple in-process sliding-window limiter. It is sufficient for a single API
-instance and for tests; for multi-instance production it must be backed by Redis
-(same interface, swap the store). Applied to authentication endpoints where
-brute force is the primary risk.
+The limiter is now defined behind a store interface (``app.stores``) so it can be
+backed by Redis in multi-instance production while staying in-process for a single
+instance and for tests. Backend selection is driven by ``settings.redis_url``.
+Applied to authentication endpoints where brute force is the primary risk.
 """
-import threading
-import time
-from collections import defaultdict, deque
-
 from fastapi import HTTPException, Request, status
 
+from app.config import get_settings
+from app.stores import make_rate_limiter
 
-class SlidingWindowLimiter:
-    def __init__(self, *, max_events: int, window_seconds: float) -> None:
-        self.max_events = max_events
-        self.window_seconds = window_seconds
-        self._events: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
-
-    def check(self, key: str) -> bool:
-        """Return True if the event is allowed, False if the limit is exceeded."""
-        now = time.monotonic()
-        cutoff = now - self.window_seconds
-        with self._lock:
-            bucket = self._events[key]
-            while bucket and bucket[0] < cutoff:
-                bucket.popleft()
-            if len(bucket) >= self.max_events:
-                return False
-            bucket.append(now)
-            return True
-
-    def reset(self, key: str | None = None) -> None:
-        with self._lock:
-            if key is None:
-                self._events.clear()
-            else:
-                self._events.pop(key, None)
-
-
-# Login: at most 5 attempts per (IP + email) per minute.
-login_limiter = SlidingWindowLimiter(max_events=5, window_seconds=60.0)
+# Login: at most 5 attempts per (IP + email) per minute. Backend chosen by config.
+login_limiter = make_rate_limiter(
+    get_settings().redis_url, max_events=5, window_seconds=60.0
+)
 
 
 def client_ip(request: Request) -> str:

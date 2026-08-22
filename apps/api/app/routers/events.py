@@ -13,19 +13,18 @@ from app.config import get_settings
 from app.db import get_db, set_tenant_context
 from app.schemas import RuntimeEvent
 from app.services.call_service import apply_event
+from app.stores import make_replay_cache
 from app.webhooks import WebhookVerificationError, verify_webhook
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
-# Simple in-process replay cache for event signatures (Redis in production).
-_seen_signatures: set[str] = set()
+# Replay cache for event signatures. Backed by Redis in production (multi-instance)
+# and in-process for a single instance / tests, selected by settings.redis_url.
+_replay_cache = make_replay_cache(get_settings().redis_url)
 
 
 def _seen(sig: str) -> bool:
-    if sig in _seen_signatures:
-        return True
-    _seen_signatures.add(sig)
-    return False
+    return _replay_cache.seen(sig)
 
 
 @router.post("/events", status_code=status.HTTP_202_ACCEPTED)

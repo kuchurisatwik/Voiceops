@@ -12,8 +12,29 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.cost import ProviderCostCalculator, UsageAccumulator
 from app.models import Call, CallEvent, CallStatus, Recording, Transcript
+from app.pricing_repo import load_pricing
 from app.storage import build_object_key
+
+
+def _derive_cost_from_usage(db: Session, organization_id: str, usage: dict) -> float:
+    """Price measured usage into INR using the tenant's configured rates (ADR-0005).
+
+    Cost is derived server-side from usage rather than trusted from the runtime,
+    so it always reflects the currently configured provider rates.
+    """
+    calc = ProviderCostCalculator(load_pricing(db, organization_id))
+    state = UsageAccumulator(
+        stt_seconds=usage.get("stt_seconds", 0),
+        tts_characters=usage.get("tts_characters", 0),
+        llm_input_tokens=usage.get("llm_input_tokens", 0),
+        llm_output_tokens=usage.get("llm_output_tokens", 0),
+        telephony_minutes=usage.get("telephony_minutes", 0),
+        infra_minutes=usage.get("infra_minutes", 0),
+        tool_invocations=usage.get("tool_invocations", 0),
+    ).price(calc)
+    return state.total_estimated_cost
 
 
 def _now() -> datetime:
@@ -88,7 +109,12 @@ def apply_event(db: Session, event) -> Call:
             if started.tzinfo is None:  # SQLite returns naive datetimes
                 started = started.replace(tzinfo=UTC)
             call.duration_ms = int((call.ended_at - started).total_seconds() * 1000)
-        if event.cost_estimate is not None:
+        # Prefer cost derived server-side from measured usage at configured rates
+        # (ADR-0005); fall back to a runtime-supplied estimate for compatibility.
+        usage = payload.get("usage")
+        if usage:
+            call.cost_estimate = _derive_cost_from_usage(db, event.organization_id, usage)
+        elif event.cost_estimate is not None:
             call.cost_estimate = event.cost_estimate
 
     db.commit()

@@ -4,12 +4,15 @@ Enforces per-tenant concurrency and daily-call ceilings, and a destination
 allowlist, before a call is placed or accepted. For the India-domestic MVP the
 default policy blocks non-India (non +91) destinations and premium ranges.
 
-In-process counters are fine for a single instance and tests; production must
-back the counters with Redis so limits hold across instances. The interface is
-unchanged when swapping the store.
+Counters live behind a ``CounterBackend`` (``app.stores``): in-process for a
+single instance / tests, Redis-backed for multi-instance production, selected by
+``settings.redis_url``. The public API is unchanged.
 """
-import threading
+import datetime
 from dataclasses import dataclass
+
+from app.config import get_settings
+from app.stores import CounterBackend, make_counter_backend
 
 
 class TollFraudBlocked(Exception):
@@ -24,22 +27,16 @@ class TenantLimits:
     allowed_prefixes: tuple[str, ...] = ("+91",)
 
 
-@dataclass
-class _Counters:
-    active: int = 0
-    today: int = 0
-    day_bucket: str = ""
-
-
 class TollFraudGuard:
-    def __init__(self, default_limits: TenantLimits | None = None) -> None:
+    def __init__(
+        self,
+        default_limits: TenantLimits | None = None,
+        backend: CounterBackend | None = None,
+    ) -> None:
         self._limits = default_limits or TenantLimits()
-        self._counters: dict[str, _Counters] = {}
-        self._lock = threading.Lock()
+        self._counters = backend or make_counter_backend(get_settings().redis_url)
 
     def _today(self) -> str:
-        import datetime
-
         return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
 
     def check_and_reserve(self, organization_id: str, destination: str | None = None) -> None:
@@ -50,28 +47,19 @@ class TollFraudGuard:
         ):
             raise TollFraudBlocked(f"Destination not allowed: {destination}")
 
-        today = self._today()
-        with self._lock:
-            c = self._counters.setdefault(organization_id, _Counters(day_bucket=today))
-            if c.day_bucket != today:
-                c.today = 0
-                c.day_bucket = today
-            if c.active >= limits.max_concurrent_calls:
-                raise TollFraudBlocked("Concurrency limit reached")
-            if c.today >= limits.max_calls_per_day:
-                raise TollFraudBlocked("Daily call limit reached")
-            c.active += 1
-            c.today += 1
+        if not self._counters.reserve_concurrency(organization_id, limits.max_concurrent_calls):
+            raise TollFraudBlocked("Concurrency limit reached")
+
+        if not self._counters.incr_daily(organization_id, self._today(), limits.max_calls_per_day):
+            # Roll back the concurrency slot we just reserved.
+            self._counters.release_concurrency(organization_id)
+            raise TollFraudBlocked("Daily call limit reached")
 
     def release(self, organization_id: str) -> None:
-        with self._lock:
-            c = self._counters.get(organization_id)
-            if c and c.active > 0:
-                c.active -= 1
+        self._counters.release_concurrency(organization_id)
 
     def reset(self) -> None:
-        with self._lock:
-            self._counters.clear()
+        self._counters.reset()
 
 
 guard = TollFraudGuard()
