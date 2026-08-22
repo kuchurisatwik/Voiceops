@@ -86,10 +86,10 @@
 
   function metric(label, value, sub) {
     return (
-      '<div class="' + C.card + '">' +
-      '<div class="text-xs text-on-surface-variant">' + esc(label) + "</div>" +
-      '<div class="text-2xl font-semibold mt-1">' + esc(value) + "</div>" +
-      (sub ? '<div class="text-xs text-on-surface-variant mt-1">' + esc(sub) + "</div>" : "") +
+      '<div class="' + C.card + ' shadow-sm">' +
+      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant">' + esc(label) + "</div>" +
+      '<div class="text-3xl font-semibold mt-2">' + esc(value) + "</div>" +
+      '<div class="text-xs text-on-surface-variant mt-1 min-h-[16px]">' + esc(sub || "") + "</div>" +
       "</div>"
     );
   }
@@ -127,7 +127,7 @@
       '<div class="mt-0.5"><span class="' + C.pill + '">' + esc(state.role || "member") + "</span></div>" +
       '<button id="logout" class="' + C.ghost + ' w-full mt-3 justify-center">' + icon("logout", 18) + "Sign out</button>" +
       "</div></aside>" +
-      '<main class="flex-1 overflow-auto"><div class="max-w-6xl mx-auto p-8">' + contentHtml + "</div></main>" +
+      '<main class="flex-1 overflow-auto bg-background"><div class="w-full px-8 py-6 max-w-[1500px]">' + contentHtml + "</div></main>" +
       "</div>"
     );
   }

@@ -38,8 +38,25 @@ _SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
+
+# Strict CSP for API/JSON responses: they are never rendered as documents, so
+# lock everything down.
+_CSP_STRICT = "default-src 'none'; frame-ancestors 'none'"
+
+# Functional CSP for served HTML/JS surfaces (the operator console at /app and the
+# API docs). Allows same-origin assets/fetch, the Tailwind Play CDN (needs
+# unsafe-eval) and Swagger's CDN, inline config/styles, and Google Fonts.
+_CSP_WEB = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: https:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'"
+)
+_WEB_PATH_PREFIXES = ("/app", "/docs", "/redoc", "/openapi.json")
 
 
 class SecurityMiddleware(BaseHTTPMiddleware):
@@ -54,6 +71,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         for header, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
+        # HTML/JS surfaces need a functional policy; everything else stays strict.
+        is_web = request.url.path.startswith(_WEB_PATH_PREFIXES)
+        response.headers.setdefault(
+            "Content-Security-Policy", _CSP_WEB if is_web else _CSP_STRICT
+        )
         return response
 
 
