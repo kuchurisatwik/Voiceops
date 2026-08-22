@@ -1,0 +1,113 @@
+"""Routing hierarchy + orchestrator (R2, ADR-0004), and session integration."""
+from voiceops_runtime.providers import Language, MockLLM, MockSTT, MockTelephony, MockTTS
+from voiceops_runtime.routing import (
+    DeterministicConfig,
+    DeterministicResponder,
+    Orchestrator,
+    RoutingStrategy,
+)
+from voiceops_runtime.session import CallSession
+
+CFG = DeterministicConfig(
+    business_hours="We're open Monday to Saturday, 9 AM to 6 PM.",
+    closing="Happy to help. Goodbye!",
+    faqs=[(("parking", "park"), "Yes, free parking is available on site.")],
+)
+
+
+def _orch() -> Orchestrator:
+    return Orchestrator([DeterministicResponder(CFG)])
+
+
+# --- Deterministic responder ------------------------------------------------
+
+def test_hours_answered_deterministically():
+    d = _orch().route("what are your opening hours", "en-IN")
+    assert d.strategy == RoutingStrategy.DETERMINISTIC.value
+    assert "9 AM to 6 PM" in d.response
+    assert d.needs_llm is False
+
+
+def test_hours_answered_across_languages():
+    # Hindi ("baje"/"khula") and Telugu ("gantalaku") hours keywords.
+    assert _orch().route("clinic kitne baje khula rehta hai", "hi").strategy == "deterministic"
+    assert _orch().route("clinic enni gantalaku open avutundi", "te").strategy == "deterministic"
+
+
+def test_faq_answered_deterministically():
+    d = _orch().route("is there parking available", "en-IN")
+    assert d.strategy == "deterministic"
+    assert "parking" in d.response.lower()
+
+
+def test_closing_answered_deterministically():
+    d = _orch().route("thank you, bye", "en-IN")
+    assert d.strategy == "deterministic"
+    assert "Goodbye" in d.response
+
+
+def test_open_turn_falls_through_to_fast_llm():
+    d = _orch().route("can you help me choose between two treatments", "en-IN")
+    assert d.strategy == RoutingStrategy.FAST_LLM.value
+    assert d.needs_llm is True
+    assert d.response is None
+
+
+def test_empty_orchestrator_always_routes_to_llm():
+    d = Orchestrator().route("anything at all", "en-IN")
+    assert d.strategy == RoutingStrategy.FAST_LLM.value
+
+
+# --- Session integration: deterministic turns skip the LLM ------------------
+
+class _CapturePublisher:
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event):
+        self.events.append(event)
+        return {"status": "accepted"}
+
+
+def _run_with_orchestrator(turns):
+    pub = _CapturePublisher()
+    session = CallSession(
+        organization_id="org-1",
+        agent_id="agent-1",
+        from_number="+919000000001",
+        to_number="+911140000000",
+        stt=MockSTT(turns),
+        llm=MockLLM(),
+        tts=MockTTS(),
+        telephony=MockTelephony(),
+        publisher=pub,
+        greeting_language=Language.INDIAN_ENGLISH.value,
+        orchestrator=_orch(),
+    )
+    session.run()
+    return session, pub
+
+
+def test_session_skips_llm_for_deterministic_turns():
+    # Both turns (hours, thanks/bye) are answerable deterministically → no LLM.
+    session, pub = _run_with_orchestrator(
+        [("what are your opening hours", "en-IN"), ("thanks, bye", "en-IN")]
+    )
+    types = [e["event_type"] for e in pub.events]
+    assert "llm.started" not in types  # LLM never called
+    strategies = [e["payload"]["routing_strategy"] for e in pub.events if e["event_type"] == "intent.detected"]
+    assert strategies == ["deterministic", "deterministic"]
+    # The deterministic hours answer was actually spoken.
+    assert any("9 AM to 6 PM" in t["text"] for t in session.history if t["role"] == "agent")
+
+
+def test_session_uses_llm_only_for_open_turn():
+    # Open turn routes to the LLM; the closing turn is deterministic.
+    session, pub = _run_with_orchestrator(
+        [("can you help me choose", "en-IN"), ("thanks, bye", "en-IN")]
+    )
+    strategies = [e["payload"]["routing_strategy"] for e in pub.events if e["event_type"] == "intent.detected"]
+    assert strategies[0] == "fast_llm"
+    assert strategies[1] == "deterministic"
+    types = [e["event_type"] for e in pub.events]
+    assert types.count("llm.started") == 1  # LLM used exactly once

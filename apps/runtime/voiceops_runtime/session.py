@@ -37,6 +37,7 @@ from voiceops_runtime.providers import (
     TTSProvider,
 )
 from voiceops_runtime.publisher import EventPublisher
+from voiceops_runtime.routing import Orchestrator, RoutingDecision, RoutingStrategy
 from voiceops_runtime.voices import DEFAULT_VOICE_MAP, VoiceMap
 
 # Per-language spoken AI + recording disclosure (ADR-0001, Q-004). Configuration
@@ -120,6 +121,10 @@ class CallSession:
     voice_map: VoiceMap = field(default_factory=lambda: DEFAULT_VOICE_MAP)
     greeting_language: str = Language.INDIAN_ENGLISH.value
     system_prompt: str = "You are a helpful dental clinic assistant. Keep replies to 1-2 short sentences."
+    # Optional Agent Orchestrator (ADR-0004). When set, each turn is routed
+    # through the hierarchy and the LLM is used only for open turns. When None,
+    # every turn goes to the LLM (legacy behaviour).
+    orchestrator: Orchestrator | None = None
 
     def __post_init__(self) -> None:
         self.call_id = str(uuid.uuid4())
@@ -215,37 +220,50 @@ class CallSession:
                 break  # caller had nothing more to say
             turn_end_clock = self._clock
 
-            # 2) Route the turn. R1 uses the LLM; R2 adds the full hierarchy.
-            self._emit("intent.detected", {"routing_strategy": "fast_llm", "language": language})
+            # 2) Route the turn through the hierarchy (ADR-0004). Without an
+            # orchestrator, every turn goes to the fast LLM (legacy behaviour).
+            caller_text = self.history[-1]["text"]
+            decision = (
+                self.orchestrator.route(caller_text, language)
+                if self.orchestrator is not None
+                else RoutingDecision(strategy=RoutingStrategy.FAST_LLM.value)
+            )
+            self._emit("intent.detected", {"routing_strategy": decision.strategy, "language": language})
 
-            # 3) Streamed LLM -> chunk-level TTS. Speak on the first sentence.
-            self._emit("llm.started", {"provider": "sarvam-llm", "route": "fast"})
-            self.usage.llm_input_tokens += int(sum(_word_count(m["text"]) for m in self.history) * 1.3)
-            reply_parts: list[str] = []
             first_audio_at: int | None = None
 
-            # Aggregate streamed token deltas into sentences before TTS (ADR-0006):
-            # the provider streams tokens; we speak once per complete sentence (as
-            # soon as it is ready) and never send an empty fragment to TTS.
-            buffer = ""
-            for delta in self.llm.stream_respond(self.system_prompt, self.history):
-                buffer += delta
-                sentences, buffer = _drain_sentences(buffer)
-                for sentence in sentences:
-                    reply_parts.append(sentence)
-                    audio_ms = self._speak(sentence, language)
+            if not decision.needs_llm:
+                # 3a) Resolved without the LLM — speak the deterministic answer.
+                reply = decision.response or ""
+                first_audio_at = self._speak(reply, language)
+                self.history.append({"role": "agent", "text": reply})
+            else:
+                # 3b) Streamed LLM -> chunk-level TTS. Speak on the first sentence.
+                self._emit("llm.started", {"provider": "sarvam-llm", "route": "fast"})
+                self.usage.llm_input_tokens += int(sum(_word_count(m["text"]) for m in self.history) * 1.3)
+                reply_parts: list[str] = []
+                # Aggregate streamed token deltas into sentences before TTS
+                # (ADR-0006): the provider streams tokens; we speak once per
+                # complete sentence and never send an empty fragment to TTS.
+                buffer = ""
+                for delta in self.llm.stream_respond(self.system_prompt, self.history):
+                    buffer += delta
+                    sentences, buffer = _drain_sentences(buffer)
+                    for sentence in sentences:
+                        reply_parts.append(sentence)
+                        audio_ms = self._speak(sentence, language)
+                        if first_audio_at is None:
+                            first_audio_at = audio_ms
+                remainder = buffer.strip()
+                if remainder:  # flush any trailing partial sentence
+                    reply_parts.append(remainder)
+                    audio_ms = self._speak(remainder, language)
                     if first_audio_at is None:
                         first_audio_at = audio_ms
-            remainder = buffer.strip()
-            if remainder:  # flush any trailing partial sentence
-                reply_parts.append(remainder)
-                audio_ms = self._speak(remainder, language)
-                if first_audio_at is None:
-                    first_audio_at = audio_ms
-            reply = " ".join(reply_parts)
-            self.usage.llm_output_tokens += int(_word_count(reply) * 1.3)
-            self.history.append({"role": "agent", "text": reply})
-            self._emit("llm.completed", {"provider": "sarvam-llm", "route": "fast"})
+                reply = " ".join(reply_parts)
+                self.usage.llm_output_tokens += int(_word_count(reply) * 1.3)
+                self.history.append({"role": "agent", "text": reply})
+                self._emit("llm.completed", {"provider": "sarvam-llm", "route": "fast"})
 
             # TTFA for the turn = first agent audio - caller turn end.
             if first_audio_at is not None:
