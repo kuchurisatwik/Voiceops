@@ -90,13 +90,30 @@ class CallOut(BaseModel):
     organization_id: str
     agent_id: str | None
     customer_id: str | None
+    session_id: str | None
     direction: str
     status: str
     outcome: str | None
+    language: str | None
     from_number: str | None
     to_number: str | None
     disclosure_played: bool
     duration_ms: int | None
+    cost_estimate: float | None
+    created_at: datetime
+
+
+class CallEventOut(BaseModel):
+    """One lifecycle/timeline event for a call (stt.*, llm.*, tts.*, etc.)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    call_id: str
+    session_id: str | None
+    event_type: str
+    payload_json: str | None
+    latency_ms: int | None
     cost_estimate: float | None
     created_at: datetime
 
@@ -130,6 +147,7 @@ class RuntimeEvent(BaseModel):
     call_id: str
     event_type: str
     agent_id: str | None = None
+    session_id: str | None = None
     from_number: str | None = None
     to_number: str | None = None
     direction: str = "inbound"

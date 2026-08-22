@@ -48,6 +48,7 @@ def _get_or_create_call(db: Session, event) -> Call:
             id=event.call_id,
             organization_id=event.organization_id,
             agent_id=event.agent_id,
+            session_id=event.session_id,
             direction=event.direction,
             status=CallStatus.IN_PROGRESS.value,
             from_number=event.from_number,
@@ -69,6 +70,7 @@ def apply_event(db: Session, event) -> Call:
         CallEvent(
             organization_id=event.organization_id,
             call_id=call.id,
+            session_id=event.session_id or call.session_id,
             event_type=event.event_type,
             payload_json=json.dumps(payload) if payload else None,
             latency_ms=event.latency_ms,
@@ -79,6 +81,13 @@ def apply_event(db: Session, event) -> Call:
     et = event.event_type
     if et == "call.disclosure_played":
         call.disclosure_played = True
+        # Record the disclosure language on the call (ADR-0001).
+        if payload.get("language"):
+            call.language = payload["language"]
+    elif et == "stt.completed":
+        # Track the latest detected/selected language for the call.
+        if payload.get("language"):
+            call.language = payload["language"]
     elif et == "call.transcript.ready":
         db.add(
             Transcript(

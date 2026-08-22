@@ -10,8 +10,8 @@ from app.audit import record_audit
 from app.config import get_settings
 from app.db import get_db
 from app.deps import Principal, get_principal, require_role
-from app.models import Call, Recording, Transcript
-from app.schemas import CallOut, RecordingUrlOut, TranscriptOut
+from app.models import Call, CallEvent, Recording, Transcript
+from app.schemas import CallEventOut, CallOut, RecordingUrlOut, TranscriptOut
 from app.storage import LocalSignedUrlProvider
 
 router = APIRouter(prefix="/v1/calls", tags=["calls"])
@@ -66,6 +66,28 @@ def get_transcript(
     if transcript is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transcript not available")
     return transcript
+
+
+@router.get("/{call_id}/events", response_model=list[CallEventOut])
+def list_call_events(
+    call_id: str,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+    limit: int = Query(default=500, le=2000, ge=1),
+) -> list[CallEvent]:
+    """The fine-grained lifecycle timeline for a call (stt.*, llm.*, tts.*, ...).
+
+    Tenant-scoped: ownership is checked first, then events are read for the call
+    in chronological order.
+    """
+    _get_owned_call(db, principal, call_id)  # ownership check (also RLS-protected)
+    return (
+        db.query(CallEvent)
+        .filter(CallEvent.call_id == call_id)
+        .order_by(CallEvent.created_at.asc(), CallEvent.id.asc())
+        .limit(limit)
+        .all()
+    )
 
 
 @router.get("/{call_id}/recording", response_model=RecordingUrlOut)

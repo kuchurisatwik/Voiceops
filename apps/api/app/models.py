@@ -195,9 +195,11 @@ class Call(Base):
     customer_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("customers.id"), nullable=True
     )
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     direction: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default=CallStatus.QUEUED.value, nullable=False)
     outcome: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
     from_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     to_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     disclosure_played: Mapped[bool] = mapped_column(default=False, nullable=False)
@@ -214,6 +216,7 @@ class CallEvent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    session_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
