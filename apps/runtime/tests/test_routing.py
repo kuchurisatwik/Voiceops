@@ -184,3 +184,30 @@ def test_full_hierarchy_priority_deterministic_then_rag_then_tool_then_llm():
     assert orch.route("please book an appointment", "en-IN").strategy == "tool"
     assert orch.route("what is your cancellation policy", "en-IN").strategy == "rag"
     assert orch.route("help me decide which treatment", "en-IN").strategy == "fast_llm"
+
+
+# --- Grounded RAG responder -------------------------------------------------
+
+from voiceops_runtime.routing import GroundedRagResponder  # noqa: E402
+
+
+def test_grounded_rag_answers_from_retrieved_chunks():
+    chunks = ["Free cancellation up to 24 hours before the appointment."]
+    calls = {}
+
+    def retriever(q):
+        return chunks if "cancel" in q else []
+
+    def answerer(q, cs):
+        calls["chunks"] = cs
+        return "You can cancel free up to 24 hours before."
+
+    r = GroundedRagResponder(retriever, answerer)
+    ans = r.try_answer("what is your cancellation policy", "en-IN")
+    assert "cancel free" in ans
+    assert calls["chunks"] == chunks  # answerer grounded in the retrieved chunks
+
+
+def test_grounded_rag_falls_through_when_nothing_retrieved():
+    r = GroundedRagResponder(lambda q: [], lambda q, cs: "should not be called")
+    assert r.try_answer("tell me a story", "en-IN") is None

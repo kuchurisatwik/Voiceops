@@ -38,6 +38,7 @@ def _load_dotenv(path: pathlib.Path) -> None:
 SCRIPTS = {
     "en-IN": [
         ("hello, what are your opening hours", "en-IN"),
+        ("what is your cancellation policy", "en-IN"),
         ("great, i would like to book an appointment for tomorrow", "en-IN"),
         ("thank you, goodbye", "en-IN"),
     ],
@@ -61,14 +62,22 @@ def main() -> int:
     parser.add_argument("--control-plane", default="http://localhost:8000")
     parser.add_argument("--secret", default="insecure-dev-event-secret-change-me")
     parser.add_argument("--language", default="en-IN", choices=list(SCRIPTS.keys()))
+    parser.add_argument("--kb-id", default=None, help="knowledge base id to enable grounded RAG")
     args = parser.parse_args()
 
     _load_dotenv(pathlib.Path(__file__).resolve().parent / ".env")
 
     from voiceops_runtime.config import RuntimeConfig
+    from voiceops_runtime.context import ContextParts, assemble_context
     from voiceops_runtime.factory import make_llm, make_stt, make_telephony, make_tts
     from voiceops_runtime.publisher import EventPublisher
-    from voiceops_runtime.routing import DeterministicConfig, DeterministicResponder, Orchestrator
+    from voiceops_runtime.rag_client import RagClient
+    from voiceops_runtime.routing import (
+        DeterministicConfig,
+        DeterministicResponder,
+        GroundedRagResponder,
+        Orchestrator,
+    )
     from voiceops_runtime.session import CallSession
 
     cfg = RuntimeConfig.from_env()
@@ -91,7 +100,29 @@ def main() -> int:
         closing="Happy to help. Goodbye!",
         faqs=[(("parking", "park"), "Yes, free parking is available on site.")],
     )
-    orchestrator = Orchestrator([DeterministicResponder(det)])
+    responders = [DeterministicResponder(det)]
+
+    # Grounded RAG (strategy 4): retrieve chunks via the signed internal endpoint,
+    # then have the live LLM answer grounded ONLY in them (context assembler).
+    llm_for_rag = make_llm(cfg)
+    if args.kb_id:
+        rag = RagClient(args.control_plane, args.secret,
+                        organization_id=args.org, knowledge_base_id=args.kb_id)
+
+        def _ground(query: str, chunks: list[str]) -> str:
+            messages = assemble_context(ContextParts(
+                system_prompt=("You are a concise clinic receptionist. Answer in one short "
+                               "sentence, grounded ONLY in the approved knowledge."),
+                recent_messages=[{"role": "caller", "text": query}],
+                retrieved_knowledge=chunks,
+            ))
+            sys = next((m["content"] for m in messages if m["role"] == "system"), "")
+            # LLM streams token deltas → concatenate without inserting spaces.
+            return "".join(llm_for_rag.stream_respond(sys, [{"role": "caller", "text": query}])).strip()
+
+        responders.append(GroundedRagResponder(lambda q: rag.search(q), _ground))
+
+    orchestrator = Orchestrator(responders)
 
     session = CallSession(
         organization_id=args.org,

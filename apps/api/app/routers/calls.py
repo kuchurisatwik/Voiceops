@@ -10,8 +10,8 @@ from app.audit import record_audit
 from app.config import get_settings
 from app.db import get_db
 from app.deps import Principal, get_principal, require_role
-from app.models import Call, CallEvent, Recording, Transcript
-from app.schemas import CallEventOut, CallOut, RecordingUrlOut, TranscriptOut
+from app.models import Call, CallEvent, Memory, Recording, Transcript
+from app.schemas import CallEventOut, CallOut, MemoryOut, RecordingUrlOut, TranscriptOut
 from app.storage import LocalSignedUrlProvider
 
 router = APIRouter(prefix="/v1/calls", tags=["calls"])
@@ -86,6 +86,27 @@ def list_call_events(
         .filter(CallEvent.call_id == call_id)
         .order_by(CallEvent.created_at.asc(), CallEvent.id.asc())
         .limit(limit)
+        .all()
+    )
+
+
+@router.get("/{call_id}/memories", response_model=list[MemoryOut])
+def list_call_memories(
+    call_id: str,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> list[Memory]:
+    """Durable memories for the caller on this call (tenant-scoped)."""
+    call = _get_owned_call(db, principal, call_id)
+    if call.customer_id is None:
+        return []
+    return (
+        db.query(Memory)
+        .filter(
+            Memory.organization_id == principal.organization_id,
+            Memory.customer_id == call.customer_id,
+        )
+        .order_by(Memory.created_at.desc())
         .all()
     )
 

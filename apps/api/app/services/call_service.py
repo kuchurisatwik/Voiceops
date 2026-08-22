@@ -13,9 +13,35 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.cost import ProviderCostCalculator, UsageAccumulator
-from app.models import Call, CallEvent, CallStatus, Goal, GoalResult, Recording, Transcript
+from app.models import (
+    Call,
+    CallEvent,
+    CallStatus,
+    Customer,
+    Goal,
+    GoalResult,
+    Memory,
+    Recording,
+    Transcript,
+)
 from app.pricing_repo import load_pricing
 from app.storage import build_object_key
+
+
+def _resolve_customer(db: Session, organization_id: str, phone: str | None) -> str | None:
+    """Find or create the calling customer by phone (tenant-scoped), for memory."""
+    if not phone:
+        return None
+    customer = (
+        db.query(Customer)
+        .filter(Customer.organization_id == organization_id, Customer.phone == phone)
+        .first()
+    )
+    if customer is None:
+        customer = Customer(organization_id=organization_id, phone=phone)
+        db.add(customer)
+        db.flush()
+    return customer.id
 
 
 def _derive_cost_from_usage(db: Session, organization_id: str, usage: dict) -> float:
@@ -49,6 +75,7 @@ def _get_or_create_call(db: Session, event) -> Call:
             organization_id=event.organization_id,
             agent_id=event.agent_id,
             session_id=event.session_id,
+            customer_id=_resolve_customer(db, event.organization_id, event.from_number),
             direction=event.direction,
             status=CallStatus.IN_PROGRESS.value,
             from_number=event.from_number,
@@ -88,6 +115,19 @@ def apply_event(db: Session, event) -> Call:
         # Track the latest detected/selected language for the call.
         if payload.get("language"):
             call.language = payload["language"]
+    elif et == "memory.record":
+        # Persist a durable customer memory fact (only if we know the customer).
+        if call.customer_id and payload.get("content"):
+            db.add(
+                Memory(
+                    organization_id=event.organization_id,
+                    customer_id=call.customer_id,
+                    agent_id=call.agent_id,
+                    kind=payload.get("kind", "fact"),
+                    content=str(payload["content"]),
+                    metadata_json=json.dumps(payload.get("metadata")) if payload.get("metadata") else None,
+                )
+            )
     elif et == "goal.result":
         # Record a per-call goal outcome, but only for a goal owned by this tenant.
         goal_id = payload.get("goal_id")

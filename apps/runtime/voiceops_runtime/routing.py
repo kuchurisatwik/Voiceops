@@ -172,6 +172,35 @@ class RagResponder:
         return self._retriever(text)
 
 
+# A chunk retriever returns the relevant knowledge chunks for a query (or []).
+ChunkRetriever = Callable[[str], list[str]]
+# A grounded answerer turns (query, chunks) into a spoken answer using the LLM
+# with the context assembler (grounded generation).
+GroundedAnswerer = Callable[[str, list[str]], str]
+
+
+class GroundedRagResponder:
+    """Strategy 4 (generation-grounded): retrieve chunks, then have the LLM
+    answer grounded ONLY in them. Falls through (None) when nothing is retrieved.
+
+    This is the accurate variant of RAG: unlike the extractive ``RagResponder``
+    (which reads a chunk verbatim), it produces a natural spoken answer while
+    staying grounded in approved knowledge (prompt-specification grounding rules).
+    """
+
+    strategy = RoutingStrategy.RAG.value
+
+    def __init__(self, retriever: ChunkRetriever, answerer: GroundedAnswerer) -> None:
+        self._retriever = retriever
+        self._answerer = answerer
+
+    def try_answer(self, text: str, language: str) -> str | None:
+        chunks = self._retriever(text)
+        if not chunks:
+            return None
+        return self._answerer(text, chunks)
+
+
 # --- Orchestrator -----------------------------------------------------------
 
 class Orchestrator:

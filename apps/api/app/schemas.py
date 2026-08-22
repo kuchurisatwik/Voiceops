@@ -296,3 +296,24 @@ class RetrievedChunkOut(BaseModel):
     document_id: str
     content: str
     score: float
+
+
+# --- Memory -----------------------------------------------------------------
+
+class MemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    customer_id: str | None
+    kind: str
+    content: str
+    created_at: datetime
+
+
+class InternalKnowledgeSearch(BaseModel):
+    """Signed internal request from the runtime to retrieve knowledge chunks."""
+
+    organization_id: str
+    knowledge_base_id: str
+    query: str
+    top_k: int = Field(default=3, ge=1, le=10)

@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db, set_tenant_context
-from app.schemas import InternalToolExecute, RuntimeEvent
+from app.knowledge.retrieve import is_knowledge_query, retrieve
+from app.schemas import InternalKnowledgeSearch, InternalToolExecute, RuntimeEvent
 from app.services.call_service import apply_event
 from app.stores import make_replay_cache
 from app.tools.gateway import ToolGateway
@@ -102,3 +103,28 @@ async def execute_tool(
         "execution_id": result.execution_id,
         "idempotent_replay": result.idempotent_replay,
     }
+
+
+@router.post("/knowledge/search")
+async def internal_knowledge_search(
+    request: Request,
+    x_signature: str | None = Header(default=None),
+    x_timestamp: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Signed internal endpoint: the runtime retrieves knowledge chunks for a turn.
+
+    Relevance-gated and tenant/KB-scoped (organization_id trusted only because the
+    body is authenticated). Returns the minimum top-k grounded chunks (ADR-0004).
+    """
+    body = await request.body()
+    _verify_signed(body, x_signature, x_timestamp)
+    payload = InternalKnowledgeSearch.model_validate_json(body)
+    set_tenant_context(db, payload.organization_id)
+    if not is_knowledge_query(payload.query):
+        return {"chunks": []}
+    hits = retrieve(
+        db, organization_id=payload.organization_id, knowledge_base_id=payload.knowledge_base_id,
+        query=payload.query, top_k=payload.top_k, use_cache=False,
+    )
+    return {"chunks": [{"content": h.content, "score": round(h.score, 4)} for h in hits]}
