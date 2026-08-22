@@ -5,7 +5,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
 from app.logging_config import configure_logging
-from app.routers import agents, auth, calls, events, phone_numbers
+from app.routers import agents, auth, calls, events, phone_numbers, tools
 from app.storage import LocalSignedUrlProvider
 
 # Reject request bodies larger than this to limit abuse/DoS (G-9).
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(phone_numbers.router)
     app.include_router(calls.router)
     app.include_router(events.router)
+    app.include_router(tools.router)
     return app
 
 

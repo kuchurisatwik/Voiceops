@@ -154,3 +154,49 @@ class RuntimeEvent(BaseModel):
     payload: dict | None = None
     latency_ms: int | None = None
     cost_estimate: float | None = None
+
+
+# --- Tools ------------------------------------------------------------------
+
+class ToolCreate(BaseModel):
+    # NOTE: no organization_id — derived from the auth token, never the client.
+    name: str = Field(min_length=1, max_length=100)
+    kind: str = Field(pattern="^(calendar|human_transfer|webhook)$")
+    description: str | None = None
+    input_schema: dict | None = None
+    output_schema: dict | None = None
+    high_risk: bool = False
+    timeout_ms: int = Field(default=300, ge=1, le=60000)
+    cost_inr: float = Field(default=0.0, ge=0)
+    config: dict | None = None
+
+
+class ToolOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    name: str
+    kind: str
+    description: str | None
+    enabled: bool
+    high_risk: bool
+    timeout_ms: int
+    cost_inr: float
+    created_at: datetime
+
+
+class ToolTestRequest(BaseModel):
+    arguments: dict = Field(default_factory=dict)
+    confirmed: bool = False
+    idempotency_key: str | None = None
+
+
+class ToolExecutionOut(BaseModel):
+    status: str
+    output: dict | None
+    latency_ms: int
+    cost_estimate: float
+    error: str | None = None
+    execution_id: str | None = None
+    idempotent_replay: bool = False
