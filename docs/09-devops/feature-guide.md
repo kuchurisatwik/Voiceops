@@ -42,6 +42,15 @@ $env:APP_ENVIRONMENT="local"
 Then open http://localhost:8000/dashboard, or the interactive API docs at
 http://localhost:8000/docs.
 
+Want data to look at straight away? With the server running, in a second terminal:
+
+```powershell
+# from apps/api — drives the whole journey over real HTTP and leaves data behind
+.\.venv\Scripts\python.exe scripts\local_demo.py
+```
+
+It prints a demo account you can sign into the dashboard with.
+
 Clean up afterwards: stop uvicorn and delete `voiceops_dev.db`.
 
 ## Run all the tests (the fast way to trust everything)
