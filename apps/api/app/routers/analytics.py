@@ -6,14 +6,29 @@ latency percentiles. Read-only; Analyst role and above.
 """
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app.business_metrics import business_overview
 from app.db import get_db
 from app.deps import Principal, require_min_role
 from app.models import Call, CallEvent
 
 router = APIRouter(prefix="/v1/analytics", tags=["analytics"])
+
+
+@router.get("/business")
+def business(
+    range: str = Query(default="7d", pattern="^(today|7d|30d)$"),
+    principal: Principal = Depends(require_min_role("analyst")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Business-outcome Overview: KPIs, trends, agent health, goals, alerts.
+
+    Answers 'are agents completing business tasks fast and cost-efficiently?'
+    Engineering metrics stay in /overview and /routing (deeper analytics views).
+    """
+    return business_overview(db, principal.organization_id, range)
 
 
 def _percentile(values: list[float], pct: float) -> float:

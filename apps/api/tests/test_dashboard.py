@@ -16,7 +16,7 @@ def test_app_js_is_served_and_calls_real_endpoints(client):
     assert resp.status_code == 200
     body = resp.text
     # The SPA must talk to the real same-origin endpoints (no external hosts).
-    for path in ["/v1/auth/login", "/v1/analytics/overview", "/v1/calls",
+    for path in ["/v1/auth/login", "/v1/analytics/business", "/v1/calls",
                  "/v1/billing/plans", "/v1/members"]:
         assert path in body
 
