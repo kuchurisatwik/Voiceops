@@ -490,103 +490,479 @@
   function bindAlertActions() { /* links use hrefs; nothing extra needed */ }
 })();
 
-/* ---- Agents (list / create / detail + deploy + goals) ------------------- */
+/* ---- Agents (AI Agent control center) ----------------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, pageHeader, app, toast, bind, fmtDate } = V;
+  const { api, esc, C, views, layout, app, toast, bind, fmtDur, fmtDate, icon, metric } = V;
+
+  const STATUS = {
+    active: ["● Active", "text-secondary"],
+    needs_attention: ["⚠ Needs attention", "text-[#b45309]"],
+    ready: ["✓ Ready to deploy", "text-primary-container"],
+    draft: ["○ Draft", "text-on-surface-variant"],
+    paused: ["⏸ Paused", "text-on-surface-variant"],
+  };
+  const OUTCOME_ICON = {
+    "Completed": ["✓", "text-secondary"], "Human Transfer": ["↗", "text-[#b45309]"],
+    "Partial": ["⚠", "text-[#b45309]"], "Failed": ["✕", "text-error"],
+    "Abandoned": ["☎", "text-on-surface-variant"], "In Progress": ["•", "text-on-surface-variant"],
+  };
+  const AGENT_TEMPLATES = [
+    ["Customer Reception", "Handles incoming calls, FAQs, and routing.", "Receptionist"],
+    ["Appointment Booking", "Books, reschedules, and confirms appointments.", "Appointment Booker"],
+    ["Customer Support", "Answers questions and creates support tickets.", "Support Agent"],
+    ["Lead Qualification", "Qualifies inbound leads and captures details.", "Lead Qualifier"],
+    ["Order Support", "Handles order status and changes.", "Order Support"],
+    ["Custom", "Start from scratch and configure everything yourself.", ""],
+  ];
+  const GOAL_TEMPLATES = [
+    ["book_appointment", "Book appointment", ["Name", "Date", "Preferred time"], "Appointment is confirmed"],
+    ["answer_questions", "Answer customer questions", ["Question"], "Question answered from knowledge"],
+    ["qualify_lead", "Qualify lead", ["Name", "Budget", "Timeline"], "Lead marked qualified"],
+    ["create_ticket", "Create support ticket", ["Issue", "Contact"], "Ticket created"],
+    ["transfer_human", "Transfer to human", [], "Call transferred to an agent"],
+    ["collect_info", "Collect customer information", ["Name", "Phone"], "Details captured"],
+  ];
+
+  const money = (v) => (v == null ? "—" : "₹" + v);
+  const rate = (v, calls) => (calls ? v + "%" : "—");
+  function statusBadge(s) {
+    const [label, cls] = STATUS[s] || STATUS.draft;
+    return '<span class="' + cls + ' text-sm font-medium">' + esc(label) + "</span>";
+  }
+  function healthPill(score, calls) {
+    if (!calls) return '<span class="text-on-surface-variant text-sm">— health</span>';
+    const cls = score >= 80 ? "text-secondary" : (score >= 70 ? "text-[#b45309]" : "text-error");
+    const word = score >= 80 ? "Healthy" : (score >= 70 ? "Fair" : "At risk");
+    return '<span class="' + cls + ' text-sm font-medium">' + score + "/100 · " + word + "</span>";
+  }
+  const langLine = (langs) => (langs && langs.length ? langs.join(" · ") : "No calls yet");
+
+  /* ---------- List page ---------- */
+  let _cache = [];
 
   views.agents = async function (params) {
-    if (params && params[0]) return agentDetail(params[0]);
-    app().innerHTML = layout("agents", pageHeader("Agents",
-      '<button id="new" class="' + C.btn + '">' + V.icon("add", 18) + "New agent</button>") +
-      '<div id="list" class="text-on-surface-variant">Loading…</div>');
-    bind("new", "click", showCreate);
-    await refresh();
+    if (params && params[0]) return agentDetail(params[0], params[1]);
+    const header =
+      '<div class="flex items-start justify-between mb-6"><div>' +
+      '<h1 class="' + C.h1 + '">AI Agents</h1>' +
+      '<p class="text-on-surface-variant mt-1">Create, manage, and improve your AI voice workforce.</p></div>' +
+      '<div class="flex gap-2">' +
+      '<button id="tpl" class="' + C.ghost + '">' + icon("dashboard_customize", 18) + "Create from Template</button>" +
+      '<button id="new" class="' + C.btn + '">' + icon("add", 18) + "New Agent</button></div></div>";
+    app().innerHTML = layout("agents", header + '<div id="ag" class="text-on-surface-variant">Loading…</div>');
+    bind("new", "click", newAgentModal);
+    bind("tpl", "click", newAgentModal);
+
+    let data;
+    try { data = await api("/v1/analytics/agents?range=30d"); }
+    catch (e) { document.getElementById("ag").textContent = e.message; return; }
+    _cache = data.agents || [];
+
+    const s = data.summary;
+    const chips =
+      '<div class="flex flex-wrap gap-3 mb-5">' +
+      chip(s.active, "Active", "text-secondary") +
+      chip(s.draft + s.ready, "Draft / Ready", "text-on-surface-variant") +
+      chip(s.needs_attention, "Needs attention", "text-error") + "</div>";
+
+    const controls =
+      '<div class="flex flex-wrap gap-2 mb-4">' +
+      '<input id="q" class="' + C.input + ' max-w-xs" placeholder="Search agents…"/>' +
+      '<select id="fstatus" class="' + C.input + ' max-w-[160px]">' +
+      ["all", "active", "needs_attention", "ready", "draft", "paused"].map((v) =>
+        '<option value="' + v + '">' + (v === "all" ? "All statuses" : STATUS[v] ? STATUS[v][0].replace(/[●⚠✓○⏸]\s*/, "") : v) + "</option>").join("") +
+      "</select>" +
+      '<select id="sort" class="' + C.input + ' max-w-[160px]">' +
+      '<option value="health">Sort: Health</option><option value="calls">Sort: Calls</option>' +
+      '<option value="name">Sort: Name</option></select>' +
+      '<div class="ml-auto inline-flex rounded-lg border border-outline-variant/60 overflow-hidden">' +
+      '<button id="vcards" class="view-btn px-3 py-1.5 text-sm bg-primary-container text-on-primary">Cards</button>' +
+      '<button id="vtable" class="view-btn px-3 py-1.5 text-sm hover:bg-surface-container">Table</button></div></div>';
+
+    document.getElementById("ag").innerHTML = chips + controls + '<div id="agrid"></div>';
+    ["q", "fstatus", "sort"].forEach((id) => bind(id, "input", renderList));
+    let view = "cards";
+    bind("vcards", "click", () => { view = "cards"; toggleView(view); renderList(); });
+    bind("vtable", "click", () => { view = "table"; toggleView(view); renderList(); });
+    window.__agview = () => view;
+    renderList();
   };
 
-  async function refresh() {
-    const agents = await api("/v1/agents");
-    const rows = (agents || []).map((a) =>
-      "<tr><td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.id) + "'>" + esc(a.name) + "</a></td>" +
-      "<td class='" + C.td + "'>" + esc(a.description || "-") + "</td>" +
-      "<td class='" + C.td + "'><span class='" + C.pill + "'>" + esc(a.status) + "</span></td>" +
-      "<td class='" + C.td + "'>" + fmtDate(a.created_at) + "</td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='4'>No agents yet — create one.</td></tr>";
-    document.getElementById("list").innerHTML =
-      '<div class="' + C.card + '"><table class="w-full"><thead><tr>' +
-      ["Name", "Description", "Status", "Created"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
+  function toggleView(view) {
+    document.getElementById("vcards").className = "view-btn px-3 py-1.5 text-sm " + (view === "cards" ? "bg-primary-container text-on-primary" : "hover:bg-surface-container");
+    document.getElementById("vtable").className = "view-btn px-3 py-1.5 text-sm " + (view === "table" ? "bg-primary-container text-on-primary" : "hover:bg-surface-container");
+  }
+  function chip(n, label, cls) {
+    return '<div class="' + C.card + ' py-3 px-4 flex items-center gap-3"><span class="text-2xl font-semibold ' + cls + '">' + n + "</span>" +
+      '<span class="text-sm text-on-surface-variant">' + esc(label) + "</span></div>";
+  }
+
+  function renderList() {
+    const q = (document.getElementById("q").value || "").toLowerCase();
+    const fs = document.getElementById("fstatus").value;
+    const sort = document.getElementById("sort").value;
+    let list = _cache.filter((a) =>
+      (!q || a.name.toLowerCase().includes(q) || (a.description || "").toLowerCase().includes(q)) &&
+      (fs === "all" || a.status === fs));
+    list.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) :
+      sort === "calls" ? b.calls - a.calls : b.health_score - a.health_score);
+
+    const grid = document.getElementById("agrid");
+    if (!list.length) {
+      grid.innerHTML = '<div class="' + C.card + ' text-center py-12">' +
+        '<div class="text-on-surface-variant mb-3">' + icon("smart_toy", 40) + "</div>" +
+        '<div class="font-medium">No agents' + (_cache.length ? " match your filters" : " yet") + "</div>" +
+        '<p class="text-sm text-on-surface-variant mt-1">' + (_cache.length ? "Try clearing search or filters." : "Create your first AI agent to start handling calls.") + "</p>" +
+        (_cache.length ? "" : '<button id="empty_new" class="' + C.btn + ' mt-4 mx-auto">' + icon("add", 18) + "New Agent</button>") + "</div>";
+      bind("empty_new", "click", newAgentModal);
+      return;
+    }
+    if ((window.__agview && window.__agview()) === "table") { grid.innerHTML = tableView(list); return; }
+    grid.innerHTML = '<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">' + list.map(card).join("") + "</div>";
+  }
+
+  function card(a) {
+    return '<a href="#/agents/' + esc(a.agent_id) + '" class="' + C.card + ' shadow-sm block hover:ring-1 hover:ring-primary-container/40 transition">' +
+      '<div class="flex items-start justify-between"><div class="font-medium text-base">' + esc(a.name) + "</div>" + statusBadge(a.status) + "</div>" +
+      '<p class="text-sm text-on-surface-variant mt-1 mb-3 line-clamp-2">' + esc(a.description || "No description yet") + "</p>" +
+      '<div class="grid grid-cols-2 gap-y-2 text-sm">' +
+      kv("Calls", a.calls) + kv("Goal completion", rate(a.goal_success_rate, a.calls)) +
+      kv("AI containment", rate(a.containment_rate, a.calls)) + kv("Cost/min", money(a.cost_per_minute)) +
+      "</div>" +
+      '<div class="mt-3 pt-3 border-t border-outline-variant/30 flex items-center justify-between">' +
+      healthPill(a.health_score, a.calls) +
+      '<span class="text-xs text-on-surface-variant">' + esc(langLine(a.languages)) + (a.phone_number ? " · " + esc(a.phone_number) : "") + "</span></div></a>";
+  }
+  function kv(k, v) {
+    return '<div><div class="text-xs text-on-surface-variant">' + esc(k) + "</div><div class=\"font-medium\">" + esc(v) + "</div></div>";
+  }
+  function tableView(list) {
+    const rows = list.map((a) =>
+      "<tr><td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a>" +
+      '<div class="text-xs text-on-surface-variant">' + esc(a.description || "") + "</div></td>" +
+      "<td class='" + C.td + "'>" + statusBadge(a.status) + "</td>" +
+      "<td class='" + C.td + "'>" + a.calls + "</td>" +
+      "<td class='" + C.td + "'>" + rate(a.goal_success_rate, a.calls) + "</td>" +
+      "<td class='" + C.td + "'>" + rate(a.containment_rate, a.calls) + "</td>" +
+      "<td class='" + C.td + "'>" + money(a.cost_per_minute) + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.health_score : "—") + "</td></tr>"
+    ).join("");
+    return '<div class="' + C.card + '"><div class="overflow-x-auto"><table class="w-full"><thead><tr>' +
+      ["Agent", "Status", "Calls", "Goal", "Containment", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
+  }
+
+  /* ---------- New Agent (guided template flow) ---------- */
+  function newAgentModal() {
+    const cards = AGENT_TEMPLATES.map(([title, desc, name], i) =>
+      '<button data-i="' + i + '" class="tpl-pick text-left ' + C.card + ' hover:ring-1 hover:ring-primary-container">' +
+      '<div class="font-medium">' + esc(title) + "</div>" +
+      '<p class="text-sm text-on-surface-variant mt-1">' + esc(desc) + "</p></button>").join("");
+    modal("Create your AI Agent", "What would you like your agent to do?",
+      '<div class="grid md:grid-cols-2 gap-3">' + cards + "</div>" +
+      '<div id="tpl_form" class="hidden mt-4 pt-4 border-t border-outline-variant/30">' +
+      '<div class="grid md:grid-cols-2 gap-3">' +
+      '<div><label class="' + C.label + '">Agent name</label><input id="na_name" class="' + C.input + '"/></div>' +
+      '<div><label class="' + C.label + '">Purpose</label><input id="na_desc" class="' + C.input + '" placeholder="What this agent does"/></div>' +
+      '</div><div class="mt-3 flex gap-2"><button id="na_create" class="' + C.btn + '">Create agent</button></div></div>');
+    document.querySelectorAll(".tpl-pick").forEach((b) => b.addEventListener("click", () => {
+      const [title, desc, name] = AGENT_TEMPLATES[b.dataset.i];
+      document.getElementById("tpl_form").classList.remove("hidden");
+      document.getElementById("na_name").value = name;
+      document.getElementById("na_desc").value = name ? desc : "";
+      document.querySelectorAll(".tpl-pick").forEach((x) => x.classList.remove("ring-1", "ring-primary-container"));
+      b.classList.add("ring-1", "ring-primary-container");
+      document.getElementById("na_name").focus();
+    }));
+    bind("na_create", "click", async () => {
+      const name = document.getElementById("na_name").value.trim();
+      if (!name) return toast("Give your agent a name", "error");
+      try {
+        const a = await api("/v1/agents", { method: "POST", body: { name, description: document.getElementById("na_desc").value.trim() || null } });
+        closeModal(); toast("Agent created — let's set it up");
+        location.hash = "#/agents/" + a.id;
+      } catch (e) { toast(e.message, "error"); }
+    });
+  }
+
+  /* ---------- Agent detail (control center) ---------- */
+  const TABS = ["overview", "configure", "goals", "knowledge", "tools", "calls", "analytics"];
+
+  async function agentDetail(id, tab) {
+    tab = TABS.includes(tab) ? tab : "overview";
+    app().innerHTML = layout("agents",
+      '<a href="#/agents" class="text-sm text-primary-container hover:underline">← All Agents</a>' +
+      '<div id="d" class="mt-3 text-on-surface-variant">Loading…</div>');
+    let d;
+    try { d = await api("/v1/analytics/agents/" + id); }
+    catch (e) { document.getElementById("d").textContent = e.message; return; }
+
+    const actions = headerActions(d);
+    const tabsBar = '<div class="flex gap-1 border-b border-outline-variant/40 mb-6 overflow-x-auto">' +
+      TABS.map((t) => '<a href="#/agents/' + esc(id) + "/" + t + '" class="px-3 py-2 text-sm capitalize whitespace-nowrap ' +
+        (t === tab ? "border-b-2 border-primary-container text-primary-container font-medium" : "text-on-surface-variant hover:text-on-surface") + '">' + t + "</a>").join("") + "</div>";
+
+    document.getElementById("d").innerHTML =
+      '<div class="flex items-start justify-between mb-4 mt-1"><div>' +
+      '<h1 class="' + C.h1 + '">' + esc(d.name) + "</h1>" +
+      '<div class="text-sm text-on-surface-variant mt-1">' + esc(d.description || "No description yet") + "</div>" +
+      '<div class="mt-2 flex items-center gap-3 text-sm">' + statusBadge(d.status) +
+      '<span class="text-on-surface-variant">' + esc(langLine(d.languages)) + "</span>" +
+      (d.phone_number ? '<span class="text-on-surface-variant">' + esc(d.phone_number) + "</span>" : "") + "</div></div>" +
+      '<div class="flex gap-2">' + actions + "</div></div>" +
+      tabsBar + '<div id="tabc"></div>';
+
+    bindHeaderActions(d);
+    renderTab(d, tab);
+  }
+
+  function headerActions(d) {
+    const test = '<button id="a_test" class="' + C.ghost + '">' + icon("mic", 18) + "Test Agent</button>";
+    if (d.status === "draft") return '<button id="a_setup" class="' + C.btn + '">Complete Setup</button>' + test;
+    if (d.status === "ready") return '<button id="a_deploy" class="' + C.btn + '">' + icon("rocket_launch", 18) + "Deploy</button>" + test;
+    const pause = d.raw_status === "paused"
+      ? '<button id="a_resume" class="' + C.btn + '">Resume</button>'
+      : '<button id="a_pause" class="' + C.ghost + '">Pause</button>';
+    return test + '<a href="#/agents/' + esc(d.agent_id) + '/configure" class="' + C.ghost + '">Edit</a>' + pause;
+  }
+  function bindHeaderActions(d) {
+    bind("a_test", "click", () => testModal(d));
+    bind("a_setup", "click", () => { location.hash = "#/agents/" + d.agent_id + "/overview"; });
+    bind("a_deploy", "click", () => deployPanel(d));
+    bind("a_pause", "click", async () => { await setStatus(d.agent_id, "paused"); });
+    bind("a_resume", "click", async () => { await setStatus(d.agent_id, "active"); });
+  }
+  async function setStatus(id, status) {
+    try { await api("/v1/agents/" + id, { method: "PATCH", body: { status } }); toast("Agent " + status); agentDetail(id, "overview"); }
+    catch (e) { toast(e.message, "error"); }
+  }
+
+  function renderTab(d, tab) {
+    const c = document.getElementById("tabc");
+    if (tab === "overview") return renderOverviewTab(d, c);
+    if (tab === "configure") return renderConfigureTab(d, c);
+    if (tab === "goals") return renderGoalsTab(d, c);
+    if (tab === "knowledge") return renderLinkTab(c, "Knowledge", "menu_book", "Connect documents and FAQs so this agent can answer from approved sources.", "#/knowledge");
+    if (tab === "tools") return renderLinkTab(c, "Tools", "build", "Give this agent actions: calendar, call transfer, webhooks and more.", "#/tools");
+    if (tab === "calls") return renderCallsTab(d, c);
+    if (tab === "analytics") return renderAnalyticsTab(d, c);
+  }
+
+  function readinessPanel(d) {
+    const r = d.readiness;
+    const items = r.items.map((i) =>
+      '<div class="flex items-center gap-2 py-1"><span class="' + (i.done ? "text-secondary" : "text-[#b45309]") + '">' +
+      (i.done ? "✓" : "⚠") + "</span><span class=\"text-sm\">" + esc(i.label) + "</span></div>").join("");
+    const done = r.completed >= r.total;
+    return '<div class="' + C.card + ' mb-6">' +
+      '<div class="flex items-center justify-between mb-2"><div class="font-medium">Agent readiness</div>' +
+      '<div class="text-sm ' + (done ? "text-secondary" : "text-on-surface-variant") + '">' + (done ? "✓ Ready to deploy" : r.completed + "/" + r.total) + "</div></div>" +
+      '<div class="grid md:grid-cols-2 gap-x-6">' + items + "</div>" +
+      (r.ready ? '<button id="rp_deploy" class="' + C.btn + ' mt-4">' + icon("rocket_launch", 18) + "Deploy agent</button>"
+        : '<p class="text-sm text-on-surface-variant mt-3">Complete the steps above, then deploy.</p>') + "</div>";
+  }
+
+  function perfGrid(p, calls) {
+    return '<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">' +
+      metric("Calls", p.calls) +
+      metric("Goal completion", rate(p.goal_completion_rate, calls)) +
+      metric("AI containment", rate(p.containment_rate, calls)) +
+      metric("Successful", p.successful_calls) +
+      metric("Avg duration", fmtDur(p.average_duration_ms)) +
+      metric("Cost / min", money(p.cost_per_minute)) +
+      metric("Cost / successful", p.cost_per_successful_outcome == null ? "—" : "₹" + p.cost_per_successful_outcome) +
+      metric("Health", calls ? p.health_score + "/100" : "—") + "</div>";
+  }
+
+  function issuesPanel(issues) {
+    if (!issues || !issues.length) return "";
+    return '<div class="mb-6"><div class="font-medium mb-3 flex items-center gap-2">' + icon("notifications_active", 20) + "Needs Attention</div>" +
+      '<div class="space-y-3">' + issues.map((a) => {
+        const border = a.severity === "high" ? "border-error/50" : "border-[#b45309]/40";
+        const icCls = a.severity === "high" ? "text-error" : "text-[#b45309]";
+        return '<div class="' + C.card + " " + border + ' flex items-start justify-between gap-4">' +
+          '<div class="flex items-start gap-3"><span class="' + icCls + '">' + icon("warning", 22) + "</span>" +
+          '<div><div class="font-medium">' + esc(a.title) + "</div><div class=\"text-sm text-on-surface-variant mt-0.5\">" + esc(a.detail) + "</div></div></div>" +
+          '<a href="' + esc(a.action.href) + '" class="' + C.ghost + ' shrink-0">' + esc(a.action.label) + "</a></div>";
+      }).join("") + "</div></div>";
+  }
+
+  function goalPerfList(goals) {
+    if (!goals || !goals.length) return '<div class="text-sm text-on-surface-variant">No goal outcomes yet.</div>';
+    return goals.map((g) => {
+      const color = g.completion_rate >= 80 ? "#006a61" : (g.completion_rate >= 50 ? "#b45309" : "#ba1a1a");
+      return '<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span>' + esc(g.name) + "</span>" +
+        '<span class="text-on-surface-variant">' + g.completion_rate + "% · " + g.completed + "/" + g.total + "</span></div>" +
+        '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + g.completion_rate +
+        '%;height:8px;border-radius:9999px;background:' + color + '"></div></div></div>';
+    }).join("");
+  }
+
+  function recentCallsTable(calls) {
+    const rows = (calls || []).map((c) => {
+      const [ic, cls] = OUTCOME_ICON[c.outcome] || ["•", ""];
+      return "<tr><td class='" + C.td + "'>" + esc(c.caller) + "</td>" +
+        "<td class='" + C.td + "'>" + esc(c.goal) + "</td>" +
+        "<td class='" + C.td + "'><span class='" + cls + "'>" + ic + " " + esc(c.outcome) + "</span></td>" +
+        "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td>" +
+        "<td class='" + C.td + "'>" + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
+        "<td class='" + C.td + "'>" + fmtDate(c.time) + "</td>" +
+        "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/calls/" + esc(c.id) + "'>view</a></td></tr>";
+    }).join("") || "<tr><td class='" + C.td + "' colspan='7'>No calls yet.</td></tr>";
+    return '<div class="overflow-x-auto"><table class="w-full"><thead><tr>' +
+      ["Caller", "Goal", "Outcome", "Duration", "Cost", "Time", ""].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
       "</tr></thead><tbody>" + rows + "</tbody></table></div>";
   }
 
-  function showCreate() {
-    const box = document.getElementById("list");
-    box.insertAdjacentHTML("beforebegin",
-      '<div id="createBox" class="' + C.card + ' mb-4">' +
-      '<div class="font-medium mb-3">New agent</div>' +
-      '<div class="grid md:grid-cols-2 gap-3">' +
-      '<div><label class="' + C.label + '">Name</label><input id="a_name" class="' + C.input + '" placeholder="Front Desk"/></div>' +
-      '<div><label class="' + C.label + '">Description</label><input id="a_desc" class="' + C.input + '" placeholder="Clinic receptionist"/></div>' +
-      "</div>" +
-      '<div class="mt-3 flex gap-2"><button id="a_save" class="' + C.btn + '">Create</button>' +
-      '<button id="a_cancel" class="' + C.ghost + '">Cancel</button></div></div>');
-    bind("a_cancel", "click", () => document.getElementById("createBox").remove());
-    bind("a_save", "click", async () => {
-      const name = document.getElementById("a_name").value.trim();
-      if (!name) return toast("Name is required", "error");
+  function renderOverviewTab(d, c) {
+    // Emphasis by lifecycle: draft/ready -> setup; needs_attention -> issues; active -> performance.
+    const parts = [];
+    if (d.status === "draft" || d.status === "ready") parts.push(readinessPanel(d));
+    if (d.status === "needs_attention") parts.push(issuesPanel(d.issues));
+    if (d.performance.calls > 0 || d.status === "active" || d.status === "needs_attention")
+      parts.push(perfGrid(d.performance, d.performance.calls));
+    if (d.status !== "needs_attention") parts.push(issuesPanel(d.issues));
+    parts.push('<div class="grid lg:grid-cols-2 gap-6">' +
+      '<div class="' + C.card + '"><div class="font-medium mb-3">Goal Performance</div>' + goalPerfList(d.goals) + "</div>" +
+      '<div class="' + C.card + '"><div class="font-medium mb-3">Recent Calls</div>' + recentCallsTable((d.recent_calls || []).slice(0, 6)) + "</div></div>");
+    c.innerHTML = parts.join("");
+    bind("rp_deploy", "click", () => deployPanel(d));
+  }
+
+  function renderConfigureTab(d, c) {
+    c.innerHTML = '<div class="' + C.card + ' max-w-2xl">' +
+      '<div class="font-medium mb-4">Configure</div>' +
+      '<label class="' + C.label + '">Agent name</label><input id="cf_name" class="' + C.input + ' mb-3" value="' + esc(d.name) + '"/>' +
+      '<label class="' + C.label + '">Purpose / instructions</label>' +
+      '<textarea id="cf_desc" rows="4" class="' + C.input + ' mb-3" placeholder="Describe what this agent should do, in plain language.">' + esc(d.description || "") + "</textarea>" +
+      '<label class="' + C.label + '">Languages</label>' +
+      '<div class="text-sm text-on-surface-variant mb-4">' + esc(langLine(d.languages)) + ' <span class="text-xs">(detected from calls; set per agent voice mapping in advanced settings)</span></div>' +
+      '<button id="cf_save" class="' + C.btn + '">Save changes</button></div>';
+    bind("cf_save", "click", async () => {
       try {
-        await api("/v1/agents", { method: "POST", body: { name, description: document.getElementById("a_desc").value.trim() || null } });
-        document.getElementById("createBox").remove();
-        toast("Agent created");
-        await refresh();
+        await api("/v1/agents/" + d.agent_id, { method: "PATCH", body: {
+          name: document.getElementById("cf_name").value.trim(),
+          description: document.getElementById("cf_desc").value.trim() } });
+        toast("Saved"); agentDetail(d.agent_id, "configure");
       } catch (e) { toast(e.message, "error"); }
     });
   }
 
-  async function agentDetail(id) {
-    app().innerHTML = layout("agents",
-      '<a href="#/agents" class="text-sm text-primary-container hover:underline">← All agents</a>' +
-      '<div id="detail" class="mt-3 text-on-surface-variant">Loading…</div>');
-    let agent, numbers = [], goals = [];
-    try { agent = await api("/v1/agents/" + id); } catch (e) { toast(e.message, "error"); return; }
+  async function renderGoalsTab(d, c) {
+    let goals = [];
+    try { goals = await api("/v1/goals?agent_id=" + d.agent_id); } catch (e) {}
+    const perfByName = {};
+    (d.goals || []).forEach((g) => { perfByName[g.name] = g; });
+    const existing = (goals || []).map((g) => {
+      const p = perfByName[g.name];
+      return '<div class="' + C.card + '"><div class="flex items-center justify-between"><div class="font-medium">' + esc(g.name) + "</div>" +
+        (p ? '<span class="text-sm text-secondary">' + p.completion_rate + "% completed</span>" : '<span class="text-xs text-on-surface-variant">no data</span>') + "</div>" +
+        '<p class="text-sm text-on-surface-variant mt-1">' + esc(g.description || "") + "</p>" +
+        (p ? '<div class="text-xs text-on-surface-variant mt-2">' + p.completed + "/" + p.total + " calls · " + p.failed_or_partial + " failed/partial</div>" : "") + "</div>";
+    }).join("");
+    const templates = GOAL_TEMPLATES.map(([name, label, ask, success], i) =>
+      '<button data-i="' + i + '" class="goal-tpl text-left ' + C.card + ' hover:ring-1 hover:ring-primary-container">' +
+      '<div class="font-medium text-sm">' + esc(label) + "</div>" +
+      (ask.length ? '<div class="text-xs text-on-surface-variant mt-1">Ask for: ' + esc(ask.join(", ")) + "</div>" : "") +
+      '<div class="text-xs text-on-surface-variant mt-0.5">Success: ' + esc(success) + "</div></button>").join("");
+    c.innerHTML = '<div class="mb-6"><div class="font-medium mb-1">What should this agent accomplish?</div>' +
+      '<p class="text-sm text-on-surface-variant mb-3">Pick a business goal to add it to this agent.</p>' +
+      '<div class="grid md:grid-cols-3 gap-3">' + templates + "</div></div>" +
+      '<div class="font-medium mb-3">This agent\'s goals</div>' +
+      (existing ? '<div class="grid md:grid-cols-2 gap-3">' + existing + "</div>" : '<div class="text-sm text-on-surface-variant">No goals yet — add one above.</div>');
+    document.querySelectorAll(".goal-tpl").forEach((b) => b.addEventListener("click", async () => {
+      const [name, label, ask, success] = GOAL_TEMPLATES[b.dataset.i];
+      const desc = (ask.length ? "Ask for: " + ask.join(", ") + ". " : "") + "Success when: " + success + ".";
+      try { await api("/v1/goals", { method: "POST", body: { agent_id: d.agent_id, name, description: desc } }); toast("Goal added"); renderGoalsTab(d, c); }
+      catch (e) { toast(e.message, "error"); }
+    }));
+  }
+
+  function renderLinkTab(c, title, ic, blurb, href) {
+    c.innerHTML = '<div class="' + C.card + ' text-center py-10">' +
+      '<div class="text-on-surface-variant mb-2">' + icon(ic, 36) + "</div>" +
+      '<div class="font-medium">' + esc(title) + "</div>" +
+      '<p class="text-sm text-on-surface-variant mt-1 mb-4 max-w-md mx-auto">' + esc(blurb) + "</p>" +
+      '<a href="' + href + '" class="' + C.btn + ' mx-auto">Manage ' + esc(title) + "</a></div>";
+  }
+
+  function renderCallsTab(d, c) {
+    c.innerHTML = '<div class="' + C.card + '"><div class="font-medium mb-3">Calls handled by this agent</div>' +
+      recentCallsTable(d.recent_calls) + "</div>";
+  }
+
+  async function renderAnalyticsTab(d, c) {
+    c.innerHTML = '<div class="text-on-surface-variant">Loading technical metrics…</div>';
+    let ov = {}, rt = {};
+    try { ov = await api("/v1/analytics/overview"); } catch (e) {}
+    try { rt = await api("/v1/analytics/routing"); } catch (e) {}
+    c.innerHTML = '<p class="text-sm text-on-surface-variant mb-4">Technical performance (workspace-wide). Per-agent latency breakdowns arrive with deeper analytics.</p>' +
+      '<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">' +
+      metric("TTFA p50", (ov.ttfa_ms_p50 || 0) + " ms") + metric("TTFA p95", (ov.ttfa_ms_p95 || 0) + " ms") +
+      metric("LLM skipped", (rt.llm_skip_pct || 0) + "%", (rt.total_turns || 0) + " turns") +
+      metric("Fallback turns", rt.fallback_turns || 0) + "</div>";
+  }
+
+  /* ---------- Deploy + Test modals ---------- */
+  async function deployPanel(d) {
+    let numbers = [];
     try { numbers = await api("/v1/phone-numbers"); } catch (e) {}
-    try { goals = await api("/v1/goals?agent_id=" + id); } catch (e) {}
-
-    const numOpts = (numbers || []).map((n) => '<option value="' + esc(n.id) + '">' + esc(n.number) + " (" + esc(n.status) + ")</option>").join("");
-    const goalRows = (goals || []).map((g) =>
-      "<tr><td class='" + C.td + "'>" + esc(g.name) + "</td><td class='" + C.td + "'>" + esc(g.description || "-") + "</td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='2'>No goals yet.</td></tr>";
-
-    document.getElementById("detail").innerHTML =
-      '<div class="flex items-center justify-between mb-4"><div>' +
-      '<h1 class="' + C.h1 + '">' + esc(agent.name) + "</h1>" +
-      '<div class="text-sm text-on-surface-variant mt-1">' + esc(agent.description || "") +
-      ' · <span class="' + C.pill + '">' + esc(agent.status) + "</span></div></div></div>" +
-      '<div class="grid md:grid-cols-2 gap-4">' +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Deploy</div>' +
-      (numOpts ? '<label class="' + C.label + '">Phone number</label><select id="d_num" class="' + C.input + '">' + numOpts + "</select>" +
-        '<button id="deploy" class="' + C.btn + ' mt-3">Deploy agent</button>'
-        : '<div class="text-sm">Add a phone number first (Phone Numbers tab).</div>') +
-      "</div>" +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Goals</div>' +
-      '<table class="w-full mb-3"><tbody>' + goalRows + "</tbody></table>" +
-      '<div class="flex gap-2"><input id="g_name" class="' + C.input + '" placeholder="goal name e.g. book_appointment"/>' +
-      '<button id="g_add" class="' + C.btn + '">Add</button></div></div>' +
-      "</div>";
-
-    bind("deploy", "click", async () => {
-      try {
-        const r = await api("/v1/agents/" + id + "/deploy", { method: "POST", body: { phone_number_id: document.getElementById("d_num").value } });
-        toast("Deployed v" + r.version + " (" + r.status + ")");
-        agentDetail(id);
-      } catch (e) { toast(e.message, "error"); }
-    });
-    bind("g_add", "click", async () => {
-      const name = document.getElementById("g_name").value.trim();
-      if (!name) return toast("Goal name required", "error");
-      try { await api("/v1/goals", { method: "POST", body: { agent_id: id, name } }); toast("Goal added"); agentDetail(id); }
+    const opts = (numbers || []).map((n) => '<option value="' + esc(n.id) + '">' + esc(n.number) + " (" + esc(n.status) + ")</option>").join("");
+    modal("Deploy " + d.name, "Bind a phone number and activate this agent.",
+      opts ? '<label class="' + C.label + '">Phone number</label><select id="dp_num" class="' + C.input + '">' + opts + "</select>" +
+        '<button id="dp_go" class="' + C.btn + ' mt-4">Deploy agent</button>'
+        : '<p class="text-sm">No phone numbers yet. <a href="#/numbers" class="text-primary-container hover:underline">Provision one</a> first.</p>');
+    bind("dp_go", "click", async () => {
+      try { const r = await api("/v1/agents/" + d.agent_id + "/deploy", { method: "POST", body: { phone_number_id: document.getElementById("dp_num").value } });
+        closeModal(); toast("Deployed v" + r.version); agentDetail(d.agent_id, "overview"); }
       catch (e) { toast(e.message, "error"); }
     });
   }
+
+  async function testModal(d) {
+    modal("🎙 Test " + d.name, "Runs a configuration check against this agent's tools and knowledge.",
+      '<div class="text-sm text-on-surface-variant mb-4">Live voice testing needs the telephony layer (go-live). This verifies the wired pieces respond correctly.</div>' +
+      '<div id="test_out" class="space-y-2 text-sm"></div>' +
+      '<button id="test_run" class="' + C.btn + ' mt-4">Run test</button>');
+    bind("test_run", "click", async () => {
+      const out = document.getElementById("test_out");
+      out.innerHTML = "";
+      const line = (ok, txt) => out.insertAdjacentHTML("beforeend",
+        '<div class="' + (ok ? "text-secondary" : "text-error") + '">' + (ok ? "✓" : "✕") + " " + esc(txt) + "</div>");
+      let tools = [], kbs = [];
+      try { tools = await api("/v1/tools"); } catch (e) {}
+      try { kbs = await api("/v1/knowledge-bases"); } catch (e) {}
+      if (!tools.length && !kbs.length) { line(false, "No tools or knowledge connected yet — configure them first."); return; }
+      for (const t of tools) {
+        try { const r = await api("/v1/tools/" + t.id + "/test", { method: "POST", body: { arguments: {} } });
+          line(r.status === "succeeded", "Tool '" + t.name + "': " + r.status + (r.error ? " (" + r.error + ")" : "")); }
+        catch (e) { line(false, "Tool '" + t.name + "' error"); }
+      }
+      for (const kb of kbs) {
+        try { const hits = await api("/v1/knowledge-bases/" + kb.id + "/search", { method: "POST", body: { query: "opening hours", top_k: 2 } });
+          line(true, "Knowledge '" + kb.name + "': " + hits.length + " result(s) for a sample query"); }
+        catch (e) { line(false, "Knowledge '" + kb.name + "' error"); }
+      }
+      out.insertAdjacentHTML("beforeend", '<div class="mt-2 pt-2 border-t border-outline-variant/30 text-on-surface-variant">Configuration check complete.</div>');
+    });
+  }
+
+  /* ---------- modal primitive ---------- */
+  function modal(title, subtitle, bodyHtml) {
+    closeModal();
+    const wrap = document.createElement("div");
+    wrap.id = "vo-modal";
+    wrap.className = "fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-6 overflow-auto";
+    wrap.innerHTML = '<div class="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-3xl mt-10 p-6">' +
+      '<div class="flex items-start justify-between mb-1"><h2 class="text-xl font-semibold">' + esc(title) + "</h2>" +
+      '<button id="vo-modal-x" class="text-on-surface-variant hover:text-on-surface">' + icon("close", 22) + "</button></div>" +
+      '<p class="text-on-surface-variant mb-4">' + esc(subtitle) + "</p>" + bodyHtml + "</div>";
+    document.body.appendChild(wrap);
+    document.getElementById("vo-modal-x").addEventListener("click", closeModal);
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) closeModal(); });
+  }
+  function closeModal() { const m = document.getElementById("vo-modal"); if (m) m.remove(); }
 })();
 
 /* ---- Phone numbers ------------------------------------------------------- */

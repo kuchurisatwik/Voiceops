@@ -27,6 +27,14 @@ class AgentCreate(BaseModel):
     description: str | None = None
 
 
+class AgentUpdate(BaseModel):
+    """Partial update of an agent's editable fields (name, purpose, lifecycle)."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    status: str | None = Field(default=None, pattern="^(draft|active|paused)$")
+
+
 class AgentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

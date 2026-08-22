@@ -346,3 +346,183 @@ def business_overview(db: Session, organization_id: str, range_key: str = "7d",
         "recent_calls": _recent_calls(cur_calls, agents_map, goal_name_by_call),
         "outcomes": cur["outcomes"],
     }
+
+
+# --- Per-agent summaries + overview (Agents control center) ----------------
+
+_LANG_NAMES = {"te": "Telugu", "hi": "Hindi", "en-IN": "Indian English", "en": "English"}
+
+
+def _health_score(success_rate: float, goal_rate: float, containment: float, cpm: float | None) -> int:
+    """Composite 0-100 health from success, goals, containment and cost (rates 0-1)."""
+    if cpm is None or cpm <= COST_HARD_LIMIT_INR:
+        cost_ok = 1.0
+    else:
+        cost_ok = max(0.0, 1 - (cpm - COST_HARD_LIMIT_INR) / COST_HARD_LIMIT_INR)
+    return round(100 * (0.4 * success_rate + 0.3 * goal_rate + 0.2 * containment + 0.1 * cost_ok))
+
+
+def _agent_languages(calls: list[Call]) -> list[str]:
+    seen: list[str] = []
+    for c in calls:
+        if c.language and c.language not in seen:
+            seen.append(c.language)
+    return [_LANG_NAMES.get(code, code) for code in seen]
+
+
+def _agent_phone(db: Session, org: str, agent_id: str) -> str | None:
+    from app.models import PhoneNumber
+    num = (
+        db.query(PhoneNumber)
+        .filter(PhoneNumber.organization_id == org, PhoneNumber.agent_id == agent_id)
+        .first()
+    )
+    return num.number if num else None
+
+
+def _readiness(db: Session, org: str, agent: Agent, calls: list[Call], goals_count: int) -> dict:
+    from app.models import KnowledgeBase, PhoneNumber, ToolDefinition
+    has_kb = db.query(KnowledgeBase).filter(KnowledgeBase.organization_id == org).count() > 0
+    has_tool = db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).count() > 0
+    has_phone = db.query(PhoneNumber).filter(
+        PhoneNumber.organization_id == org, PhoneNumber.agent_id == agent.id).count() > 0
+    has_success = any(classify_outcome(c) == OUTCOME_COMPLETED for c in calls)
+    items = [
+        {"key": "business", "label": "Business configured", "done": bool(agent.description)},
+        {"key": "goals", "label": "Goals defined", "done": goals_count > 0},
+        {"key": "knowledge", "label": "Knowledge connected", "done": has_kb},
+        {"key": "tools", "label": "Tools connected", "done": has_tool},
+        {"key": "phone", "label": "Phone number assigned", "done": has_phone},
+        {"key": "test", "label": "Successful test call", "done": has_success},
+    ]
+    completed = sum(1 for i in items if i["done"])
+    # "Ready to deploy" needs everything configured except the first live call.
+    ready = all(i["done"] for i in items if i["key"] != "test")
+    return {"items": items, "completed": completed, "total": len(items), "ready": ready}
+
+
+def _display_status(agent: Agent, needs_attention: bool, ready: bool) -> str:
+    base = (agent.status or "draft").lower()
+    if base == "active":
+        return "needs_attention" if needs_attention else "active"
+    if base == "paused":
+        return "paused"
+    return "ready" if ready else "draft"
+
+
+def _agent_metrics(calls: list[Call], goal_ids: set[str]) -> dict:
+    stats = _period_stats(calls, goal_ids)
+    success_rate = (stats["successful_calls"] / stats["calls_handled"]) if stats["calls_handled"] else 0.0
+    goal_rate = stats["goal_completion_rate"] / 100
+    containment = stats["containment_rate"] / 100
+    cpm = stats["avg_cost_per_minute"]
+    health = _health_score(success_rate, goal_rate, containment, cpm)
+    needs = health < HEALTH_ATTENTION or (cpm is not None and cpm > COST_HARD_LIMIT_INR)
+    return {**stats, "health": health, "needs_attention": needs}
+
+
+def _agent_issues(agent_id: str, m: dict) -> list[dict]:
+    issues = []
+    if m["calls_handled"] == 0:
+        return issues
+    cpm = m["avg_cost_per_minute"]
+    if cpm is not None and cpm > COST_HARD_LIMIT_INR:
+        issues.append({"severity": "high", "title": f"Cost increased to INR {cpm}/min",
+                       "detail": "Above the INR 5/min limit.",
+                       "action": {"label": "Review Cost", "href": "#/agents/" + agent_id + "/calls"}})
+    if m["goal_completion_rate"] < 60:
+        issues.append({"severity": "high", "title": f"Goal completion low at {m['goal_completion_rate']}%",
+                       "detail": "Review failed calls to find where goals break down.",
+                       "action": {"label": "Review Calls", "href": "#/agents/" + agent_id + "/calls"}})
+    if m["containment_rate"] < 70:
+        issues.append({"severity": "medium", "title": "Human transfers are high",
+                       "detail": "Knowledge gaps may be causing escalations.",
+                       "action": {"label": "Update Knowledge", "href": "#/knowledge"}})
+    return issues
+
+
+def _agent_call_scope(db: Session, org: str, agent_id: str, start, end):
+    calls = [c for c in db.query(Call).filter(
+        Call.organization_id == org, Call.agent_id == agent_id).all()
+        if start <= _aware(c.created_at) < end]
+    ids = {c.id for c in calls}
+    goal_ids, name_by_call = set(), {}
+    if ids:
+        results = db.query(GoalResult).filter(
+            GoalResult.organization_id == org, GoalResult.call_id.in_(ids)).all()
+        goal_names = {g.id: g.name for g in db.query(Goal).filter(Goal.organization_id == org).all()}
+        for r in results:
+            if r.achieved:
+                goal_ids.add(r.call_id)
+            name_by_call.setdefault(r.call_id, goal_names.get(r.goal_id, "-"))
+    return calls, goal_ids, name_by_call
+
+
+def agent_summaries(db: Session, org: str, range_key: str = "30d", now=None) -> dict:
+    start, end, _ = _resolve_range(range_key, now)
+    agents = db.query(Agent).filter(Agent.organization_id == org).all()
+    goal_counts = defaultdict(int)
+    for g in db.query(Goal).filter(Goal.organization_id == org).all():
+        goal_counts[g.agent_id] += 1
+
+    out = []
+    counts = {"active": 0, "draft": 0, "needs_attention": 0, "total": len(agents)}
+    for a in agents:
+        calls, goal_ids, _ = _agent_call_scope(db, org, a.id, start, end)
+        m = _agent_metrics(calls, goal_ids)
+        readiness = _readiness(db, org, a, calls, goal_counts[a.id])
+        status = _display_status(a, m["needs_attention"], readiness["ready"])
+        counts[status] = counts.get(status, 0) + 1
+        out.append({
+            "agent_id": a.id, "name": a.name, "description": a.description,
+            "status": status, "raw_status": a.status,
+            "languages": _agent_languages(calls),
+            "phone_number": _agent_phone(db, org, a.id),
+            "calls": m["calls_handled"], "successful_calls": m["successful_calls"],
+            "goal_success_rate": m["goal_completion_rate"], "containment_rate": m["containment_rate"],
+            "average_duration_ms": m["avg_call_duration_ms"],
+            "cost_per_minute": m["avg_cost_per_minute"],
+            "cost_per_successful_outcome": m["cost_per_successful_outcome"],
+            "health_score": m["health"], "goals_count": goal_counts[a.id],
+            "readiness": {"completed": readiness["completed"], "total": readiness["total"],
+                          "ready": readiness["ready"]},
+        })
+    return {"range": range_key,
+            "summary": {"active": counts.get("active", 0), "draft": counts.get("draft", 0),
+                        "ready": counts.get("ready", 0), "needs_attention": counts.get("needs_attention", 0),
+                        "total": counts["total"]},
+            "agents": out}
+
+
+def agent_overview(db: Session, org: str, agent_id: str, range_key: str = "30d", now=None) -> dict | None:
+    agent = db.query(Agent).filter(
+        Agent.organization_id == org, Agent.id == agent_id).first()
+    if agent is None:
+        return None
+    start, end, _ = _resolve_range(range_key, now)
+    calls, goal_ids, name_by_call = _agent_call_scope(db, org, agent_id, start, end)
+    goals_count = db.query(Goal).filter(
+        Goal.organization_id == org, Goal.agent_id == agent_id).count()
+    m = _agent_metrics(calls, goal_ids)
+    readiness = _readiness(db, org, agent, calls, goals_count)
+    status = _display_status(agent, m["needs_attention"], readiness["ready"])
+    agents_map = {agent.id: agent}
+    return {
+        "agent_id": agent.id, "name": agent.name, "description": agent.description,
+        "status": status, "raw_status": agent.status,
+        "languages": _agent_languages(calls), "phone_number": _agent_phone(db, org, agent_id),
+        "performance": {
+            "calls": m["calls_handled"], "goal_completion_rate": m["goal_completion_rate"],
+            "containment_rate": m["containment_rate"], "successful_calls": m["successful_calls"],
+            "average_duration_ms": m["avg_call_duration_ms"],
+            "cost_per_minute": m["avg_cost_per_minute"],
+            "cost_per_successful_outcome": m["cost_per_successful_outcome"],
+            "health_score": m["health"],
+        },
+        "readiness": readiness,
+        "goals": _goal_performance(db, org, {c.id for c in calls}),
+        "goals_count": goals_count,
+        "issues": _agent_issues(agent_id, m),
+        "recent_calls": _recent_calls(calls, agents_map, name_by_call),
+        "outcomes": m["outcomes"],
+    }

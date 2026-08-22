@@ -16,6 +16,7 @@ from app.schemas import (
     AgentDeployRequest,
     AgentDeployResponse,
     AgentOut,
+    AgentUpdate,
     AgentVersionOut,
 )
 
@@ -78,6 +79,32 @@ def get_agent(
     db: Session = Depends(get_db),
 ) -> Agent:
     return _get_owned_agent(db, principal, agent_id)
+
+
+@router.patch("/{agent_id}", response_model=AgentOut)
+def update_agent(
+    agent_id: str,
+    payload: AgentUpdate,
+    principal: Principal = Depends(require_role("owner", "admin", "agent_manager")),
+    db: Session = Depends(get_db),
+) -> Agent:
+    """Edit an agent's name/purpose or pause/resume it (RBAC-gated, audited)."""
+    agent = _get_owned_agent(db, principal, agent_id)
+    if payload.name is not None:
+        agent.name = payload.name
+    if payload.description is not None:
+        agent.description = payload.description
+    if payload.status is not None:
+        agent.status = payload.status
+    db.commit()
+    db.refresh(agent)
+    record_audit(
+        db, action="agent.update", outcome="success",
+        organization_id=principal.organization_id, actor_id=principal.user_id,
+        resource_type="agent", resource_id=agent.id,
+        metadata={k: v for k, v in payload.model_dump().items() if v is not None},
+    )
+    return agent
 
 
 @router.post("/{agent_id}/versions", response_model=AgentVersionOut, status_code=status.HTTP_201_CREATED)

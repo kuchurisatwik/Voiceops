@@ -6,10 +6,10 @@ latency percentiles. Read-only; Analyst role and above.
 """
 import json
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.business_metrics import business_overview
+from app.business_metrics import agent_overview, agent_summaries, business_overview
 from app.db import get_db
 from app.deps import Principal, require_min_role
 from app.models import Call, CallEvent
@@ -29,6 +29,30 @@ def business(
     Engineering metrics stay in /overview and /routing (deeper analytics views).
     """
     return business_overview(db, principal.organization_id, range)
+
+
+@router.get("/agents")
+def agents_summary(
+    range: str = Query(default="30d", pattern="^(today|7d|30d)$"),
+    principal: Principal = Depends(require_min_role("analyst")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Per-agent business summaries for the Agents control center (list page)."""
+    return agent_summaries(db, principal.organization_id, range)
+
+
+@router.get("/agents/{agent_id}")
+def agent_detail(
+    agent_id: str,
+    range: str = Query(default="30d", pattern="^(today|7d|30d)$"),
+    principal: Principal = Depends(require_min_role("analyst")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Full agent overview: performance, goals, recent calls, issues, readiness."""
+    data = agent_overview(db, principal.organization_id, agent_id, range)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return data
 
 
 def _percentile(values: list[float], pct: float) -> float:

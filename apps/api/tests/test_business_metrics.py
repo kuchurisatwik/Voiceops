@@ -108,3 +108,63 @@ def test_business_endpoint_rejects_bad_range(client):
     a = signup(client, "biz-range@clinic.example.com", "Biz Range")
     resp = client.get("/v1/analytics/business?range=all-time", headers=auth_header(a["access_token"]))
     assert resp.status_code == 422
+
+
+# --- Per-agent summaries + overview (Agents control center) ----------------
+
+def test_agent_summaries_and_overview(db_session):
+    from app.business_metrics import agent_overview, agent_summaries
+    org = "orgAg"
+    now = datetime.now(UTC)
+    agent = Agent(organization_id=org, name="Receptionist", description="Handles clinic calls",
+                  status="active", created_by="u1")
+    db_session.add(agent)
+    db_session.flush()
+    goal = Goal(organization_id=org, agent_id=agent.id, name="book_appointment")
+    db_session.add(goal)
+    db_session.flush()
+    c1 = _mk_call(db_session, org, agent.id, "completed", "handled", 120000, 7.0, now - timedelta(days=1))
+    _mk_call(db_session, org, agent.id, "completed", "handled", 90000, 5.0, now - timedelta(days=2))
+    _mk_call(db_session, org, agent.id, "transferred", "cost_guard_transfer", 60000, 3.0, now - timedelta(days=1))
+    db_session.add(GoalResult(organization_id=org, goal_id=goal.id, call_id=c1.id, achieved=True))
+    db_session.commit()
+
+    summ = agent_summaries(db_session, org, "30d", now=now)
+    assert summ["summary"]["total"] == 1
+    row = summ["agents"][0]
+    assert row["name"] == "Receptionist"
+    assert row["calls"] == 3
+    assert row["successful_calls"] == 2
+    assert row["containment_rate"] == round(2 / 3 * 100, 1)
+    assert row["goals_count"] == 1
+    assert 0 <= row["health_score"] <= 100
+    assert "readiness" in row
+
+    ov = agent_overview(db_session, org, agent.id, "30d", now=now)
+    assert ov["name"] == "Receptionist"
+    assert ov["performance"]["calls"] == 3
+    assert ov["readiness"]["total"] == 6
+    assert any(i["key"] == "goals" and i["done"] for i in ov["readiness"]["items"])
+    assert len(ov["recent_calls"]) == 3
+    # business outcome present on recent calls
+    assert ov["recent_calls"][0]["outcome"] in {"Completed", "Human Transfer", "Failed", "Abandoned", "Partial"}
+
+
+def test_agent_overview_404_for_unknown(db_session):
+    from app.business_metrics import agent_overview
+    assert agent_overview(db_session, "orgX", "no-such-agent") is None
+
+
+def test_agent_endpoints_via_api(client):
+    from tests.conftest import auth_header, signup
+    a = signup(client, "agctl@clinic.example.com", "Ag Ctl")
+    hdr = auth_header(a["access_token"])
+    aid = client.post("/v1/agents", json={"name": "Front Desk", "description": "Reception"},
+                      headers=hdr).json()["id"]
+    summ = client.get("/v1/analytics/agents", headers=hdr)
+    assert summ.status_code == 200
+    assert summ.json()["summary"]["total"] == 1
+    ov = client.get("/v1/analytics/agents/" + aid, headers=hdr)
+    assert ov.status_code == 200
+    assert ov.json()["name"] == "Front Desk"
+    assert client.get("/v1/analytics/agents/does-not-exist", headers=hdr).status_code == 404
