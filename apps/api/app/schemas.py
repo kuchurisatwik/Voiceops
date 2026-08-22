@@ -246,3 +246,53 @@ class GoalResultOut(BaseModel):
     achieved: bool
     detail_json: str | None
     created_at: datetime
+
+
+# --- Knowledge --------------------------------------------------------------
+
+class KnowledgeBaseCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    agent_id: str | None = None
+
+
+class KnowledgeBaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    agent_id: str | None
+    name: str
+    created_at: datetime
+
+
+class DocumentCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1)
+    source: str | None = None
+    language: str | None = None
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    knowledge_base_id: str
+    title: str
+    source: str | None
+    language: str | None
+    status: str
+    error: str | None
+    chunk_count: int
+    created_at: datetime
+
+
+class KnowledgeSearchRequest(BaseModel):
+    query: str = Field(min_length=1)
+    top_k: int = Field(default=3, ge=1, le=10)
+
+
+class RetrievedChunkOut(BaseModel):
+    chunk_id: str
+    document_id: str
+    content: str
+    score: float
