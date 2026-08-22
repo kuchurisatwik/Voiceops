@@ -240,7 +240,68 @@ If you send your own `X-Request-ID`, it is echoed back.
 
 **Test it.** `tests/test_observability.py`.
 
-## 10. Load harness
+## 10. Billing (R5)
+
+**Simply put:** clinics subscribe to a plan (a monthly fee with included minutes);
+usage beyond the bundle is billed per minute. Every completed call is metered, and
+invoices are generated per period.
+
+**Use it.**
+
+```
+GET  /v1/billing/plans                 -> the plan catalog (Starter/Growth/Scale)
+GET  /v1/billing/subscription          -> current plan (defaults to Starter)
+POST /v1/billing/subscription          { plan_id }        -> change plan (owner/admin)
+GET  /v1/billing/usage                 -> unbilled minutes + provider cost this period
+GET  /v1/billing/invoices              -> past invoices
+POST /v1/billing/invoices/generate     { period_start?, period_end? } -> new invoice
+```
+
+Plans are configuration (`app/plans.py`), matching pricing-as-config (ADR-0005,
+ADR-0008). Billable minutes round up per call; invoices are immutable snapshots so
+repricing never rewrites history.
+
+**Test it.** `tests/test_billing.py` (service), `tests/test_billing_api.py` (API).
+
+## 11. Compliance — retention & deletion (R5)
+
+**Simply put:** old data is purged on a schedule (recordings after 90 days,
+transcripts after 1 year), and a customer's data can be erased on request
+(India DPDP right to erasure).
+
+**Use it.**
+
+```
+POST   /v1/compliance/retention/run                 -> purge expired data (owner/admin)
+DELETE /v1/compliance/customers/{id}/data           -> erase a customer's memories
+```
+
+Run the purge headless on a schedule:
+
+```powershell
+# from apps/api
+.\.venv\Scripts\python.exe scripts\run_retention.py
+```
+
+**Test it.** `tests/test_retention.py`.
+
+## 12. Workspace members (R5)
+
+**Simply put:** invite teammates and manage their roles. The last owner can't be
+removed or demoted, so a workspace never locks itself out.
+
+**Use it.**
+
+```
+GET    /v1/members                     -> list members
+POST   /v1/members                     { email, password, role } -> invite (owner/admin)
+PATCH  /v1/members/{id}                 { role }   -> change role (owner)
+DELETE /v1/members/{id}                            -> remove (owner/admin)
+```
+
+**Test it.** `tests/test_members.py`.
+
+## 13. Load harness
 
 **Simply put:** a tool to fire many concurrent mock calls and measure throughput /
 latency, so we can see how the system behaves under pressure before real traffic.
@@ -260,9 +321,11 @@ latency, so we can see how the system behaves under pressure before real traffic
 |---------------------------------|------------------------------------------|
 | TTS (voice out) — Sarvam        | **Live-proven** with a real API key      |
 | LLM — Sarvam `105b-conversations` | **Live-proven**                        |
-| STT (voice in)                  | Mock (needs live mic / telephony audio)  |
-| Telephony / inbound calls       | Mock (needs a provisioned number + LiveKit) |
+| STT (voice in) — Sarvam Saarika | Adapter wired (REST); needs live audio via telephony to exercise |
+| Telephony — LiveKit             | Adapter wired behind a control-client seam; going live needs a SIP number + LiveKit deployment |
 | Everything else (control plane) | Real, fully tested                       |
 
 Real providers sit behind clean abstractions, so swapping mock → live is a config
-change, not a rewrite.
+change, not a rewrite. The telephony control logic (answer/play/hangup) is unit
+tested with an injected fake client; only the WebRTC media frames and LiveKit SDK
+calls require a live deployment.

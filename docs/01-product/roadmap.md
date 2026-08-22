@@ -147,6 +147,18 @@ within target.
 
 **Dependencies:** all prior phases.
 
+**Status (in progress):**
+- ✅ Plans as configuration + subscriptions (ADR-0008); usage metered from
+  completed calls into `usage_events`; immutable invoice generation (fee +
+  overage). Billing API: plans / subscription / usage / invoices.
+- ✅ Retention & deletion: scheduled purge (recordings 90d, transcripts 1yr) via
+  `scripts/run_retention.py`, plus India-DPDP right-to-erasure endpoint.
+- ✅ Workspace roles: member management (invite / role change / remove) with
+  last-owner lockout guards.
+- ⬜ Pending: payment-provider integration at the invoice boundary; production
+  support/incident processes; SOC 2 readiness + DPDP compliance checkpoint before
+  onboarding production clinics.
+
 ---
 
 ## External track (starts in R0)
@@ -154,3 +166,10 @@ within target.
 India telephony provisioning — TRAI compliance and DLT registration for a
 business number — has external lead time and must begin during R0 even though it
 is first consumed in R1.
+
+**Telephony adapter status:** the LiveKit telephony adapter is code-complete
+behind a testable control-client seam (answer/play/hangup state machine, room
+management), with the LiveKit SDK + WebRTC media loaded lazily for a live
+deployment. It is unblocked in code; going live needs a provisioned SIP number +
+LiveKit deployment credentials. Sarvam STT/TTS/LLM adapters are wired and
+TTS/LLM are live-proven.
