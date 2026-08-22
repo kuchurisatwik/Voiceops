@@ -50,7 +50,7 @@ class RuntimeConfig:
     sarvam_base_url: str = "https://api.sarvam.ai"
     sarvam_stt_model: str = "saarika:v2.5"
     sarvam_tts_model: str = "bulbul:v3"
-    sarvam_llm_model: str = "sarvam-m"
+    sarvam_llm_model: str = "sarvam-105b"
 
     # Illustrative default provider rates are configured control-plane side
     # (provider_configs, ADR-0005); the runtime only reports usage.
@@ -68,7 +68,7 @@ class RuntimeConfig:
             sarvam_base_url=e.get("SARVAM_BASE_URL", "https://api.sarvam.ai"),
             sarvam_stt_model=e.get("SARVAM_STT_MODEL", "saarika:v2.5"),
             sarvam_tts_model=e.get("SARVAM_TTS_MODEL", "bulbul:v3"),
-            sarvam_llm_model=e.get("SARVAM_LLM_MODEL", "sarvam-m"),
+            sarvam_llm_model=e.get("SARVAM_LLM_MODEL", "sarvam-105b"),
         )
 
 

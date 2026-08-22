@@ -29,3 +29,8 @@ Thumbs.db
 *.sqlite3
 *.db
 *.log
+
+# Local smoke-test / audio artifacts
+*.wav
+smoke_result.txt
+sarvam_smoke_out.wav
