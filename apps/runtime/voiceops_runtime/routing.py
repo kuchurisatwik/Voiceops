@@ -146,6 +146,32 @@ class ToolResponder:
         return None
 
 
+# --- RAG responder (strategy 4) ---------------------------------------------
+
+# A retriever takes the caller's text and returns a grounded answer string, or
+# None when nothing relevant is found. In production it calls the control plane's
+# relevance-gated /knowledge-bases/{id}/search; tests inject a fake.
+Retriever = Callable[[str], "str | None"]
+
+
+class RagResponder:
+    """Strategy 4: answer from approved knowledge (RAG), grounded, no free LLM.
+
+    Sits between tools and the fast LLM (ADR-0004). If the retriever returns a
+    grounded answer it is spoken directly; otherwise the turn falls through to the
+    LLM. Retrieval is relevance-gated and tenant/agent-scoped on the control-plane
+    side, so this responder stays a thin, testable seam.
+    """
+
+    strategy = RoutingStrategy.RAG.value
+
+    def __init__(self, retriever: Retriever) -> None:
+        self._retriever = retriever
+
+    def try_answer(self, text: str, language: str) -> str | None:
+        return self._retriever(text)
+
+
 # --- Orchestrator -----------------------------------------------------------
 
 class Orchestrator:

@@ -435,3 +435,23 @@ class DocumentChunk(Base):
     embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Memory(Base):
+    """Durable customer/agent memory (persistent facts and preferences).
+
+    Session memory and live task state are ephemeral (Redis, runtime-side); this
+    table holds facts that must survive a call and be reused on future calls,
+    tenant-scoped and removable per retention policy (05-ai/memory-architecture).
+    """
+
+    __tablename__ = "memories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    customer_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("customers.id"), index=True, nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)  # e.g. preference | fact | contact
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

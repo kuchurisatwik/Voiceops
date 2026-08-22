@@ -155,3 +155,32 @@ def test_hierarchy_prefers_tool_over_llm_in_orchestrator():
     d = orch.route("please book an appointment for tomorrow", "en-IN")
     assert d.strategy == "tool"
     assert "bkg_1" in d.response
+
+
+# --- RAG responder (strategy 4) ---------------------------------------------
+
+from voiceops_runtime.routing import RagResponder  # noqa: E402
+
+
+def test_rag_responder_returns_grounded_answer():
+    r = RagResponder(lambda q: "Refunds are processed within five business days." if "refund" in q else None)
+    assert "Refunds" in r.try_answer("what is your refund policy", "en-IN")
+
+
+def test_rag_responder_falls_through_when_no_hit():
+    r = RagResponder(lambda q: None)
+    assert r.try_answer("tell me a joke", "en-IN") is None
+
+
+def test_full_hierarchy_priority_deterministic_then_rag_then_tool_then_llm():
+    # Deterministic wins for hours; RAG answers a policy question; tool books;
+    # anything else falls to the LLM.
+    orch = Orchestrator([
+        DeterministicResponder(CFG),
+        ToolResponder(lambda n, a: {"status": "succeeded", "output": {"booking_id": "bkg_9"}}, [_BOOKING_INTENT]),
+        RagResponder(lambda q: "Free cancellation up to 24 hours before." if "cancel" in q else None),
+    ])
+    assert orch.route("what are your opening hours", "en-IN").strategy == "deterministic"
+    assert orch.route("please book an appointment", "en-IN").strategy == "tool"
+    assert orch.route("what is your cancellation policy", "en-IN").strategy == "rag"
+    assert orch.route("help me decide which treatment", "en-IN").strategy == "fast_llm"
