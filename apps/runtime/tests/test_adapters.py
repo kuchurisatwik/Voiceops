@@ -208,3 +208,98 @@ def test_sarvam_stt_real_transcribe_builds_multipart(monkeypatch):
     assert captured["url"].endswith("/speech-to-text")
     assert captured["ctype"].startswith("multipart/form-data; boundary=")
     assert captured["has_key"] is True
+
+
+# --- LiveKit telephony (call-control state machine via a fake client) -------
+
+class _FakeLiveKitClient:
+    """Records control operations so the adapter's logic can be asserted."""
+
+    def __init__(self):
+        self.rooms: set[str] = set()
+        self.published: dict[str, int] = {}
+        self.closed: list[str] = []
+
+    def ensure_room(self, room):
+        self.rooms.add(room)
+
+    def publish_audio(self, room, audio_chunks):
+        total = sum(len(c) for c in audio_chunks)
+        self.published[room] = self.published.get(room, 0) + total
+        return total
+
+    def close_room(self, room):
+        self.closed.append(room)
+        self.rooms.discard(room)
+
+
+def _telephony(client):
+    from voiceops_runtime.adapters.telephony import LiveKitTelephony
+
+    return LiveKitTelephony(
+        livekit_url="wss://lk.example", api_key="k", api_secret="s", client=client
+    )
+
+
+def test_room_name_is_deterministic():
+    from voiceops_runtime.adapters.telephony import room_name
+
+    assert room_name("call-123") == "voiceops-call-call-123"
+
+
+def test_telephony_answer_play_hangup_happy_path():
+    client = _FakeLiveKitClient()
+    tel = _telephony(client)
+
+    tel.answer("call-1")
+    assert "voiceops-call-call-1" in client.rooms
+
+    published = tel.play("call-1", [b"aud", b"io"])
+    assert published == 5
+    assert client.published["voiceops-call-call-1"] == 5
+
+    tel.hangup("call-1")
+    assert client.closed == ["voiceops-call-call-1"]
+
+
+def test_telephony_play_before_answer_raises():
+    tel = _telephony(_FakeLiveKitClient())
+    with pytest.raises(RuntimeError, match="before answer"):
+        tel.play("call-x", [b"data"])
+
+
+def test_telephony_play_after_hangup_raises():
+    tel = _telephony(_FakeLiveKitClient())
+    tel.answer("call-2")
+    tel.hangup("call-2")
+    with pytest.raises(RuntimeError, match="after hangup"):
+        tel.play("call-2", [b"data"])
+
+
+def test_telephony_hangup_is_idempotent():
+    client = _FakeLiveKitClient()
+    tel = _telephony(client)
+    tel.answer("call-3")
+    tel.hangup("call-3")
+    tel.hangup("call-3")  # no error, no duplicate close
+    assert client.closed == ["voiceops-call-call-3"]
+
+
+def test_telephony_requires_credentials():
+    from voiceops_runtime.adapters.telephony import LiveKitTelephony
+
+    with pytest.raises(ProviderNotConfigured):
+        LiveKitTelephony(livekit_url=None, api_key=None, api_secret=None)
+
+
+def test_factory_builds_livekit_without_sdk_when_creds_present():
+    """make_telephony('livekit') builds the adapter without importing the SDK."""
+    c = RuntimeConfig(telephony_provider="livekit")
+    tel = make_telephony(c, env={
+        "LIVEKIT_URL": "wss://lk.example",
+        "LIVEKIT_API_KEY": "k",
+        "LIVEKIT_API_SECRET": "s",
+    })
+    from voiceops_runtime.adapters.telephony import LiveKitTelephony
+
+    assert isinstance(tel, LiveKitTelephony)
