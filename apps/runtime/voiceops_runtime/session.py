@@ -137,6 +137,7 @@ class CallSession:
         self.usage = _Usage()
         self._clock = 0  # deterministic virtual clock (ms)
         self.last_ttfa_ms: int | None = None
+        self.turn_strategies: list[str] = []  # routing strategy used per caller turn
 
     # --- event helper -------------------------------------------------------
 
@@ -232,6 +233,7 @@ class CallSession:
                 else RoutingDecision(strategy=RoutingStrategy.FAST_LLM.value)
             )
             self._emit("intent.detected", {"routing_strategy": decision.strategy, "language": language})
+            self.turn_strategies.append(decision.strategy)
 
             first_audio_at: int | None = None
 

@@ -68,6 +68,7 @@ def main() -> int:
     from voiceops_runtime.config import RuntimeConfig
     from voiceops_runtime.factory import make_llm, make_stt, make_telephony, make_tts
     from voiceops_runtime.publisher import EventPublisher
+    from voiceops_runtime.routing import DeterministicConfig, DeterministicResponder, Orchestrator
     from voiceops_runtime.session import CallSession
 
     cfg = RuntimeConfig.from_env()
@@ -83,6 +84,15 @@ def main() -> int:
     print(f"Providers: stt=mock(scripted) llm={cfg.llm_provider}({cfg.sarvam_llm_model}) "
           f"tts={cfg.tts_provider}({cfg.sarvam_tts_model}) telephony=mock")
 
+    # Agent Orchestrator (ADR-0004): hours + thanks/bye are answered
+    # deterministically (no LLM); the booking turn is open and hits the model.
+    det = DeterministicConfig(
+        business_hours="We're open Monday to Saturday, 9 AM to 6 PM.",
+        closing="Happy to help. Goodbye!",
+        faqs=[(("parking", "park"), "Yes, free parking is available on site.")],
+    )
+    orchestrator = Orchestrator([DeterministicResponder(det)])
+
     session = CallSession(
         organization_id=args.org,
         agent_id=args.agent,
@@ -94,12 +104,24 @@ def main() -> int:
         telephony=make_telephony(cfg),
         publisher=EventPublisher(args.control_plane, args.secret),
         greeting_language=args.language,
+        orchestrator=orchestrator,
     )
     import traceback as _tb
     log = open("run_result.txt", "w", encoding="utf-8")
     try:
         call_id = session.run()
+        llm_turns = sum(1 for s in session.turn_strategies if s in ("fast_llm", "fallback_llm"))
+        det_turns = sum(1 for s in session.turn_strategies if s == "deterministic")
         log.write(f"OK call_id={call_id} ttfa_ms={session.last_ttfa_ms}\n")
+        log.write(f"routing_per_turn={session.turn_strategies}\n")
+        log.write(f"deterministic_turns={det_turns} llm_turns={llm_turns} "
+                  f"(LLM skipped on {det_turns}/{len(session.turn_strategies)} turns)\n")
+        log.write(f"llm_input_tokens={session.usage.llm_input_tokens} "
+                  f"llm_output_tokens={session.usage.llm_output_tokens}\n\n")
+        callers = [h for h in session.history if h["role"] == "caller"]
+        for strat, turn in zip(session.turn_strategies, callers, strict=False):
+            log.write(f"  [{strat}] caller: {turn['text']}\n")
+        log.write("\nfull conversation:\n")
         for turn in session.history:
             log.write(f"  {turn['role']}: {turn['text']}\n")
     except Exception:
