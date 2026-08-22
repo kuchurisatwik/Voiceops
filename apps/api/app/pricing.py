@@ -39,10 +39,10 @@ class PricingConfig:
     # Illustrative Sarvam defaults (configuration, not permanent assumptions).
     stt_inr_per_hour: float = 30.0
     tts_inr_per_10k_chars: float = 30.0
-    # LLM defaults reflect current published Sarvam chat rates. The fast default
-    # model is sarvam-30b (cheaper, real-time); the policy-gated fallback is
-    # sarvam-105b (~INR 4 input / ~INR 16 output per 1M). We default to the
-    # 105b rates as a conservative ceiling; per-tenant/model overrides apply.
+    # LLM defaults reflect current published Sarvam chat rates (105b family:
+    # ~INR 4 input / ~INR 16 output per 1M). The fast default model is
+    # sarvam-105b-conversations; sarvam-105b is the policy-gated reasoning
+    # fallback. Per-tenant/model overrides apply (ADR-0005).
     llm_inr_per_million_input_tokens: float = 4.0
     llm_inr_per_million_output_tokens: float = 16.0
     # Telephony and infra are provider/region dependent; sensible local defaults.

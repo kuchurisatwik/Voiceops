@@ -115,13 +115,11 @@ not permanent assumptions** (ADR-0005):
 |---|---|
 | STT | INR 30 / hour |
 | Bulbul v3 TTS | INR 30 / 10,000 characters |
-| Chat LLM — input (`sarvam-105b`) | INR 4 / 1M input tokens |
-| Chat LLM — output (`sarvam-105b`) | INR 16 / 1M output tokens |
-| Chat LLM — output (`sarvam-30b`, fast default) | ~INR 10 / 1M output tokens (cheaper) |
+| Chat LLM — input (105b family) | INR 4 / 1M input tokens |
+| Chat LLM — output (105b family) | INR 16 / 1M output tokens |
 
-The fast default model is `sarvam-30b`; `sarvam-105b` is a policy-gated fallback
-(ADR-0002, ADR-0004). Defaults use the (higher) 105b rates as a conservative
-ceiling.
+The fast default model is `sarvam-105b-conversations` (direct, low-latency);
+`sarvam-105b` is the policy-gated reasoning fallback (ADR-0002, ADR-0004).
 
 Telephony and infrastructure rates are likewise configured values. The cost
 simulator reads the **same** configuration, so simulations match runtime
@@ -163,7 +161,7 @@ few open turns, and responses stay short (1–2 sentences).
 - Telephony: INR 0.50 / min (configured).
 - STT: streaming over the full call, ~180 s.
 - TTS: agent speaks ~1,500 characters total (short responses).
-- Fast LLM (`sarvam-30b`) on ~4 open turns: ~3,200 input tokens, ~240 output tokens total.
+- Fast LLM (`sarvam-105b-conversations`) on ~4 open turns: ~3,200 input tokens, ~240 output tokens total.
 - Tools: 1 calendar booking (INR 0.20 configured).
 - Infra allocation: INR 0.50 (configured).
 

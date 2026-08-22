@@ -189,7 +189,7 @@ class SarvamLLM(_SarvamBase):
     """
 
     def __init__(self, *, api_key: str | None, base_url: str = "https://api.sarvam.ai",
-                 model: str = "sarvam-30b") -> None:
+                 model: str = "sarvam-105b-conversations") -> None:
         super().__init__(api_key=api_key, base_url=base_url)
         self._model = model
 
@@ -199,7 +199,7 @@ class SarvamLLM(_SarvamBase):
         Overridable in tests. Opens the streaming connection and delegates SSE
         parsing to ``parse_sse_stream`` (pure + tested).
         """
-        payload = {"model": self._model, "messages": messages, "stream": True}
+        payload = {"model": self._model, "messages": messages, "stream": True, "max_tokens": 256}
         data = json.dumps(payload).encode("utf-8")
         headers = {**self._auth_headers(), "Content-Type": "application/json", "Accept": "text/event-stream"}
         req = urllib.request.Request(

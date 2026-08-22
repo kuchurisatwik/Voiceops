@@ -61,6 +61,27 @@ def _word_count(text: str) -> int:
     return len(text.split())
 
 
+_SENTENCE_ENDINGS = ".!?।"  # includes the Devanagari danda (।) for Hindi
+
+
+def _drain_sentences(buffer: str) -> tuple[list[str], str]:
+    """Split a streamed buffer into complete sentences + a trailing remainder.
+
+    The LLM provider streams token-level deltas; the runtime aggregates them into
+    sentences before chunk-level TTS (ADR-0006), so TTS is called once per
+    sentence (not per token) and never on an empty fragment.
+    """
+    sentences: list[str] = []
+    start = 0
+    for i, ch in enumerate(buffer):
+        if ch in _SENTENCE_ENDINGS:
+            piece = buffer[start:i + 1].strip()
+            if piece:
+                sentences.append(piece)
+            start = i + 1
+    return sentences, buffer[start:]
+
+
 @dataclass
 class _Usage:
     """Raw measured usage, sent to the control plane for pricing (ADR-0005)."""
@@ -202,9 +223,23 @@ class CallSession:
             self.usage.llm_input_tokens += int(sum(_word_count(m["text"]) for m in self.history) * 1.3)
             reply_parts: list[str] = []
             first_audio_at: int | None = None
-            for sentence in self.llm.stream_respond(self.system_prompt, self.history):
-                reply_parts.append(sentence)
-                audio_ms = self._speak(sentence, language)
+
+            # Aggregate streamed token deltas into sentences before TTS (ADR-0006):
+            # the provider streams tokens; we speak once per complete sentence (as
+            # soon as it is ready) and never send an empty fragment to TTS.
+            buffer = ""
+            for delta in self.llm.stream_respond(self.system_prompt, self.history):
+                buffer += delta
+                sentences, buffer = _drain_sentences(buffer)
+                for sentence in sentences:
+                    reply_parts.append(sentence)
+                    audio_ms = self._speak(sentence, language)
+                    if first_audio_at is None:
+                        first_audio_at = audio_ms
+            remainder = buffer.strip()
+            if remainder:  # flush any trailing partial sentence
+                reply_parts.append(remainder)
+                audio_ms = self._speak(remainder, language)
                 if first_audio_at is None:
                     first_audio_at = audio_ms
             reply = " ".join(reply_parts)

@@ -72,14 +72,15 @@ def test_mock_telephony_records_playback():
 # --- Voice mapping (ADR-0001) ----------------------------------------------
 
 def test_voice_map_resolves_per_language():
-    assert DEFAULT_VOICE_MAP.resolve("te").voice == "bulbul-te-1"
-    assert DEFAULT_VOICE_MAP.resolve("hi").voice == "bulbul-hi-1"
-    assert DEFAULT_VOICE_MAP.resolve("en-IN").voice == "bulbul-en-in-1"
+    # Real Bulbul v3 speaker names.
+    assert DEFAULT_VOICE_MAP.resolve("te").voice == "ritu"
+    assert DEFAULT_VOICE_MAP.resolve("hi").voice == "shubh"
+    assert DEFAULT_VOICE_MAP.resolve("en-IN").voice == "aditya"
 
 
 def test_voice_map_falls_back_to_default():
     # An unmapped language falls back to the default voice, never crashes.
-    assert DEFAULT_VOICE_MAP.resolve("fr").voice == "bulbul-en-in-1"
+    assert DEFAULT_VOICE_MAP.resolve("fr").voice == "aditya"
 
 
 def test_voice_map_from_config():

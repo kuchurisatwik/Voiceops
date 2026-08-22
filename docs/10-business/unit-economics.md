@@ -46,12 +46,12 @@ Current published Sarvam rates, treated as configuration values:
 |---|---|
 | STT | INR 30 / hour (= INR 0.50 / min) |
 | Bulbul v3 TTS | INR 30 / 10,000 characters |
-| Chat LLM input (`sarvam-105b`) | INR 4 / M input tokens |
-| Chat LLM output (`sarvam-105b`) | INR 16 / M output tokens |
-| Chat LLM output (`sarvam-30b`, fast default) | ~INR 10 / M output tokens |
+| Chat LLM input (105b family) | INR 4 / M input tokens |
+| Chat LLM output (105b family) | INR 16 / M output tokens |
 
-The fast default is `sarvam-30b`; `sarvam-105b` is the policy-gated fallback
-(ADR-0004). Telephony and infra are additional and provider/region dependent.
+The fast default is `sarvam-105b-conversations`; `sarvam-105b` is the policy-gated
+reasoning fallback (ADR-0004). Telephony and infra are additional and
+provider/region dependent.
 
 ## Illustrative cost-per-minute (structure, not a quote)
 
@@ -63,7 +63,7 @@ tool) and uses the fast LLM sparingly, with short responses (1–2 sentences):
 | Telephony | ~1.00 |
 | STT (~0.50/min) | ~0.50 |
 | TTS (short responses) | ~0.40 |
-| LLM (fast `sarvam-30b`, few turns) | ~0.05 |
+| LLM (fast `sarvam-105b-conversations`, few turns) | ~0.05 |
 | Tool + infra allocation | ~0.30 |
 | **Total** | **~2.25** |
 

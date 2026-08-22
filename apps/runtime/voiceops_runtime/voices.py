@@ -49,11 +49,12 @@ class VoiceMap:
         return cls(langs, default_language=config.get("default_language", Language.INDIAN_ENGLISH.value))
 
 
-# A sensible default mapping for the launch vertical (illustrative voice ids).
+# Default mapping using real Bulbul v3 speaker names (all valid bulbul:v3 voices).
+# Speakers are configuration and can be overridden per agent/language (ADR-0001).
 DEFAULT_VOICE_MAP = VoiceMap(
     {
-        Language.TELUGU.value: VoiceChoice(voice="bulbul-te-1"),
-        Language.HINDI.value: VoiceChoice(voice="bulbul-hi-1"),
-        Language.INDIAN_ENGLISH.value: VoiceChoice(voice="bulbul-en-in-1"),
+        Language.TELUGU.value: VoiceChoice(voice="ritu"),
+        Language.HINDI.value: VoiceChoice(voice="shubh"),
+        Language.INDIAN_ENGLISH.value: VoiceChoice(voice="aditya"),
     }
 )

@@ -13,9 +13,10 @@ Current published Sarvam rates (illustrative, treat as configuration values):
 
 - STT: INR 30 / hour
 - Bulbul v3 TTS: INR 30 / 10,000 characters
-- Chat LLM (current published rates): `sarvam-105b` ≈ INR 4 / M input, INR 16 / M
-  output; `sarvam-30b` (the fast default) is cheaper (≈ INR 10 / M output). These
-  are configuration values, updated without a code change.
+- Chat LLM (current published rates, 105b family): ≈ INR 4 / M input, INR 16 / M
+  output. The fast default is `sarvam-105b-conversations`; `sarvam-105b` is the
+  policy-gated reasoning fallback. These are configuration values, updated
+  without a code change.
 
 > Note: an earlier draft assumed INR 29.28 / M input and INR 73.20 / M output for
 > the 105B model. Current published rates are far lower; the numbers above are the
