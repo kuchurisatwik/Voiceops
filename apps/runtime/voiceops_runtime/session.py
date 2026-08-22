@@ -28,6 +28,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
+from voiceops_runtime.guards import CostGuard
 from voiceops_runtime.providers import (
     Language,
     LLMProvider,
@@ -125,6 +126,8 @@ class CallSession:
     # through the hierarchy and the LLM is used only for open turns. When None,
     # every turn goes to the LLM (legacy behaviour).
     orchestrator: Orchestrator | None = None
+    # Per-call cost-amplification guard (ADR-0003). Bounds runaway LLM/tool/TTS use.
+    cost_guard: CostGuard = field(default_factory=CostGuard)
 
     def __post_init__(self) -> None:
         self.call_id = str(uuid.uuid4())
@@ -237,6 +240,15 @@ class CallSession:
                 reply = decision.response or ""
                 first_audio_at = self._speak(reply, language)
                 self.history.append({"role": "agent", "text": reply})
+            elif not self.cost_guard.try_llm_call():
+                # Cost guard tripped (runaway LLM use) → degrade to human transfer
+                # rather than spending without bound (ADR-0003).
+                self._emit("human.transfer_requested",
+                           {"reason": "cost_guard", "tripped": self.cost_guard.tripped})
+                self._emit("call.ended", {"status": "transferred", "outcome": "cost_guard_transfer",
+                                          "duration_ms": self._clock, "usage": self.usage.as_payload()})
+                self.telephony.hangup(self.call_id)
+                return self.call_id
             else:
                 # 3b) Streamed LLM -> chunk-level TTS. Speak on the first sentence.
                 self._emit("llm.started", {"provider": "sarvam-llm", "route": "fast"})
