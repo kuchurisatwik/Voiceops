@@ -374,3 +374,64 @@ class GoalResult(Base):
     achieved: Mapped[bool] = mapped_column(default=False, nullable=False)
     detail_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class KnowledgeBase(Base):
+    """A container of approved business knowledge, scoped to a tenant (+agent)."""
+
+    __tablename__ = "knowledge_bases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    agent_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("agents.id"), index=True, nullable=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentStatus(StrEnum):
+    PENDING = "pending"
+    INDEXING = "indexing"
+    READY = "ready"
+    ERROR = "error"
+
+
+class Document(Base):
+    """An uploaded/connected knowledge source; indexed asynchronously."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("knowledge_bases.id"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(300), nullable=True)  # upload | url | text
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default=DocumentStatus.PENDING.value, nullable=False)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentChunk(Base):
+    """A retrieval unit: chunk text + its embedding + metadata.
+
+    The embedding is stored portably as JSON (a list of floats) so retrieval works
+    on both SQLite (tests) and PostgreSQL. On Postgres a ``pgvector`` column +
+    ANN index is the production optimization; the logical model is unchanged.
+    """
+
+    __tablename__ = "document_chunks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id"), index=True, nullable=False)
+    knowledge_base_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
