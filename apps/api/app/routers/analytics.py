@@ -1,0 +1,99 @@
+"""Analytics endpoints — tenant-scoped read models over calls + events (R4).
+
+Aggregations for operators: call volume/outcomes, cost per minute vs the ADR-0003
+band, routing-strategy distribution (how often the LLM was skipped), and TTFA
+latency percentiles. Read-only; Analyst role and above.
+"""
+import json
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.deps import Principal, require_min_role
+from app.models import Call, CallEvent
+
+router = APIRouter(prefix="/v1/analytics", tags=["analytics"])
+
+
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, int(round((pct / 100) * (len(ordered) - 1))))
+    return round(ordered[idx], 2)
+
+
+@router.get("/overview")
+def overview(
+    principal: Principal = Depends(require_min_role("analyst")),
+    db: Session = Depends(get_db),
+) -> dict:
+    calls = db.query(Call).filter(Call.organization_id == principal.organization_id).all()
+    outcomes: dict[str, int] = {}
+    total_cost = 0.0
+    total_minutes = 0.0
+    durations: list[float] = []
+    for c in calls:
+        key = c.outcome or c.status
+        outcomes[key] = outcomes.get(key, 0) + 1
+        if c.cost_estimate:
+            total_cost += c.cost_estimate
+        if c.duration_ms:
+            durations.append(c.duration_ms)
+            total_minutes += c.duration_ms / 60000.0
+
+    # TTFA from the first-audio events.
+    ttfa = [
+        e.latency_ms
+        for e in db.query(CallEvent).filter(
+            CallEvent.organization_id == principal.organization_id,
+            CallEvent.event_type == "tts.first_audio",
+        ).all()
+        if e.latency_ms is not None
+    ]
+
+    return {
+        "call_count": len(calls),
+        "outcomes": outcomes,
+        "avg_duration_ms": round(sum(durations) / len(durations), 1) if durations else 0.0,
+        "total_cost_inr": round(total_cost, 4),
+        "avg_cost_per_minute_inr": round(total_cost / total_minutes, 4) if total_minutes else 0.0,
+        "ttfa_ms_p50": _percentile(ttfa, 50),
+        "ttfa_ms_p95": _percentile(ttfa, 95),
+    }
+
+
+@router.get("/routing")
+def routing(
+    principal: Principal = Depends(require_min_role("analyst")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Distribution of per-turn routing strategies and how often the LLM was skipped."""
+    events = (
+        db.query(CallEvent)
+        .filter(
+            CallEvent.organization_id == principal.organization_id,
+            CallEvent.event_type == "intent.detected",
+        )
+        .all()
+    )
+    counts: dict[str, int] = {}
+    for e in events:
+        try:
+            strategy = json.loads(e.payload_json or "{}").get("routing_strategy", "unknown")
+        except (ValueError, TypeError):
+            strategy = "unknown"
+        counts[strategy] = counts.get(strategy, 0) + 1
+
+    total = sum(counts.values())
+    llm_turns = counts.get("fast_llm", 0) + counts.get("fallback_llm", 0)
+    non_llm = total - llm_turns
+    return {
+        "total_turns": total,
+        "strategy_counts": counts,
+        "llm_turns": llm_turns,
+        "llm_skipped_turns": non_llm,
+        "llm_skip_pct": round(non_llm / total * 100, 1) if total else 0.0,
+        "fallback_turns": counts.get("fallback_llm", 0),
+    }
