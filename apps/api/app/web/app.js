@@ -1,4 +1,4 @@
-/* VoiceOps operator console — dependency-free SPA (Stitch design, real API).
+/* VoiceOps operator console -- dependency-free SPA (Stitch design, real API).
  *
  * Same-origin (no CORS), no build step. Hash-routed. The bearer token lives in
  * localStorage; every request is tenant-scoped server-side from that token.
@@ -193,7 +193,7 @@
       '<div class="hidden lg:flex w-1/2 bg-surface-container items-center justify-center p-12">' +
       '<div class="max-w-md text-center">' +
       '<span class="material-symbols-outlined text-primary-container" style="font-size:96px;opacity:.3">settings_voice</span>' +
-      '<p class="text-lg mt-6 italic text-on-surface">"AI voice agents for Indian clinics — Telugu, Hindi & English, at INR 3-4 a minute."</p>' +
+      '<p class="text-lg mt-6 italic text-on-surface">"AI voice agents for Indian clinics -- Telugu, Hindi & English, at INR 3-4 a minute."</p>' +
       "</div></div></div>"
     );
   }
@@ -271,7 +271,7 @@
   };
 
   function trend(kpi, unit) {
-    if (!kpi || kpi.delta_pct == null) return '<span class="text-xs text-on-surface-variant">— vs prev</span>';
+    if (!kpi || kpi.delta_pct == null) return '<span class="text-xs text-on-surface-variant">-- vs prev</span>';
     const up = kpi.delta_pct > 0;
     const good = kpi.good;
     const cls = good == null ? "text-on-surface-variant" : (good ? "text-secondary" : "text-error");
@@ -289,14 +289,14 @@
       "</div></div>";
   }
 
-  function pct(v) { return (v == null ? "—" : v + "%"); }
+  function pct(v) { return (v == null ? "--" : v + "%"); }
 
   function costCard(k) {
     const v = k.value;
     const statusText = { below: "below target", warn: "near limit", over: "over target", na: "no data yet" }[k.status];
     const statusCls = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[k.status];
     const mark = k.status === "below" ? "✓" : (k.status === "over" ? "✕" : "");
-    const value = v == null ? "—" : "₹" + v.toFixed(2);
+    const value = v == null ? "--" : "₹" + v.toFixed(2);
     return '<div class="' + C.card + ' shadow-sm">' +
       '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant">Avg Cost / Minute</div>' +
       '<div class="text-3xl font-semibold mt-2">' + value + (v == null ? "" : '<span class="text-sm text-on-surface-variant"> / min</span>') + "</div>" +
@@ -395,7 +395,7 @@
       kpiCard("AI Containment", pct(k.containment_rate.value), k.containment_rate, null, "no human needed") +
       kpiCard("Successful Calls", k.successful_calls.value, k.successful_calls, null, successCtx) +
       costCard(k.avg_cost_per_minute) +
-      kpiCard("Cost / Successful", k.cost_per_successful_outcome.value == null ? "—" : "₹" + k.cost_per_successful_outcome.value,
+      kpiCard("Cost / Successful", k.cost_per_successful_outcome.value == null ? "--" : "₹" + k.cost_per_successful_outcome.value,
               k.cost_per_successful_outcome, null, "per outcome") +
       "</div>";
 
@@ -440,11 +440,11 @@
       '</span><span class="font-medium">' + val + "</span></div>";
     return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Cost & Efficiency</div>' +
       row("Total cost", "₹" + cost.total_inr) +
-      row("Average / min", cpm == null ? "—" : "₹" + cpm) +
+      row("Average / min", cpm == null ? "--" : "₹" + cpm) +
       row("Target / min", "₹" + cost.target.toFixed(2)) +
-      row("Cost / successful", cost.cost_per_successful_outcome == null ? "—" : "₹" + cost.cost_per_successful_outcome) +
+      row("Cost / successful", cost.cost_per_successful_outcome == null ? "--" : "₹" + cost.cost_per_successful_outcome) +
       '<div class="mt-4"><div class="flex justify-between text-xs text-on-surface-variant mb-1"><span>' +
-      (cpm == null ? "—" : "₹" + cpm) + " / ₹" + cost.target.toFixed(2) + " target</span>" +
+      (cpm == null ? "--" : "₹" + cpm) + " / ₹" + cost.target.toFixed(2) + " target</span>" +
       '<span class="' + statusCls + '">' + dot + "</span></div>" +
       '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + barPct +
       '%;height:8px;border-radius:9999px;background:' + barColor + '"></div></div></div></div>';
@@ -478,10 +478,10 @@
       "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a></td>" +
       "<td class='" + C.td + "'>" + agentStatusLabel(a) + "</td>" +
       "<td class='" + C.td + "'>" + a.calls + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.goal_completion + "%" : "—") + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.containment + "%" : "—") + "</td>" +
-      "<td class='" + C.td + "'>" + (a.cost_per_min == null ? "—" : "₹" + a.cost_per_min) + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.health : "—") + "</td></tr>"
+      "<td class='" + C.td + "'>" + (a.calls ? a.goal_completion + "%" : "--") + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.containment + "%" : "--") + "</td>" +
+      "<td class='" + C.td + "'>" + (a.cost_per_min == null ? "--" : "₹" + a.cost_per_min) + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.health : "--") + "</td></tr>"
     ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No agents yet.</td></tr>";
     return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
       '<div class="font-medium">Agent Health</div>' +
@@ -515,7 +515,7 @@
       "<td class='" + C.td + "'>" + esc(c.goal) + "</td>" +
       "<td class='" + C.td + "'><span class='" + (OUTCOME_COLOR[c.outcome] || "") + "'>" + (OUTCOME_ICON[c.outcome] || "") + " " + esc(c.outcome) + "</span></td>" +
       "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td>" +
-      "<td class='" + C.td + "'>" + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
+      "<td class='" + C.td + "'>" + (c.cost == null ? "--" : "₹" + c.cost) + "</td>" +
       "<td class='" + C.td + "'>" + V.fmtDate(c.time) + "</td></tr>"
     ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No calls yet.</td></tr>";
     return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
@@ -576,15 +576,15 @@
     ["collect_info", "Collect customer information", ["Name", "Phone"], "Details captured"],
   ];
 
-  const money = (v) => (v == null ? "—" : "₹" + v);
-  const rate = (v, calls) => (calls ? v + "%" : "—");
+  const money = (v) => (v == null ? "--" : "₹" + v);
+  const rate = (v, calls) => (calls ? v + "%" : "--");
   function statusBadge(s) {
     const x = STATUS[s] || STATUS.draft;
     return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ' +
       x.cls + '">' + esc(x.label) + "</span>";
   }
   function healthPill(score, calls) {
-    if (!calls) return '<span class="text-on-surface-variant text-sm">— health</span>';
+    if (!calls) return '<span class="text-on-surface-variant text-sm">-- health</span>';
     const cls = score >= 80 ? "text-secondary" : (score >= 70 ? "text-[#b45309]" : "text-error");
     const word = score >= 80 ? "Healthy" : (score >= 70 ? "Fair" : "At risk");
     return '<span class="' + cls + ' text-sm font-medium">' + score + "/100 · " + word + "</span>";
@@ -789,7 +789,7 @@
       esc(initials(name)) + "</span>";
   }
   function healthCell(a) {
-    if (!a.calls) return '<span class="text-on-surface-variant">—</span>';
+    if (!a.calls) return '<span class="text-on-surface-variant">--</span>';
     const s = a.health_score;
     const color = s >= 80 ? "#006a61" : (s >= 70 ? "#b45309" : "#ba1a1a");
     return '<div class="flex items-center gap-2"><div style="width:56px;height:6px;border-radius:9999px;background:#e5eeff">' +
@@ -798,7 +798,7 @@
   }
   function tcell(v, calls) {
     // Muted em-dash when a metric isn't meaningful yet (no calls / no data).
-    if (v == null || v === "—") return '<td class="px-4 py-3 text-sm text-on-surface-variant">—</td>';
+    if (v == null || v === "--") return '<td class="px-4 py-3 text-sm text-on-surface-variant">--</td>';
     return '<td class="px-4 py-3 text-sm ' + (calls ? "" : "text-on-surface-variant") + '">' + esc(v) + "</td>";
   }
 
@@ -852,7 +852,7 @@
       if (!name) return toast("Give your agent a name", "error");
       try {
         const a = await api("/v1/agents", { method: "POST", body: { name, description: document.getElementById("na_desc").value.trim() || null } });
-        closeModal(); toast("Agent created — let's set it up");
+        closeModal(); toast("Agent created -- let's set it up");
         location.hash = "#/agents/" + a.id;
       } catch (e) { toast(e.message, "error"); }
     });
@@ -959,14 +959,14 @@
     const na = calls === 0;
     return '<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">' +
       kpi("Calls", p.calls) +
-      kpi("Goal completion", na ? "—" : p.goal_completion_rate + "%") +
-      kpi("AI containment", na ? "—" : p.containment_rate + "%") +
+      kpi("Goal completion", na ? "--" : p.goal_completion_rate + "%") +
+      kpi("AI containment", na ? "--" : p.containment_rate + "%") +
       kpi("Successful", p.successful_calls) +
-      kpi("Avg duration", na ? "—" : fmtDur(p.average_duration_ms)) +
-      kpi("Cost / min", na ? "—" : money(p.cost_per_minute)) +
-      kpi("Cost / outcome", p.cost_per_successful_outcome == null ? "—" : "₹" + p.cost_per_successful_outcome) +
+      kpi("Avg duration", na ? "--" : fmtDur(p.average_duration_ms)) +
+      kpi("Cost / min", na ? "--" : money(p.cost_per_minute)) +
+      kpi("Cost / outcome", p.cost_per_successful_outcome == null ? "--" : "₹" + p.cost_per_successful_outcome) +
       '<div class="' + C.card + ' p-4"><div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-1">Health</div>' +
-      (na ? '<div class="text-2xl font-semibold">—</div>' : healthText(p.health_score)) + "</div>" +
+      (na ? '<div class="text-2xl font-semibold">--</div>' : healthText(p.health_score)) + "</div>" +
       "</div>";
   }
 
@@ -1017,7 +1017,7 @@
         '<td class="py-3 pr-4 text-sm text-on-surface-variant">' + esc(c.goal) + "</td>" +
         '<td class="py-3 pr-4 text-sm"><span class="' + cls + '">' + ic + " " + esc(c.outcome) + "</span></td>" +
         '<td class="py-3 pr-4 text-sm">' + fmtDur(c.duration_ms) + "</td>" +
-        '<td class="py-3 pr-4 text-sm">' + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
+        '<td class="py-3 pr-4 text-sm">' + (c.cost == null ? "--" : "₹" + c.cost) + "</td>" +
         '<td class="py-3 text-xs text-on-surface-variant">' + fmtDate(c.time) + "</td></tr>";
     }).join("");
     const th = (t) => '<th class="pb-2 pr-4 text-xs font-medium uppercase tracking-wide text-on-surface-variant text-left">' + t + "</th>";
@@ -1049,21 +1049,49 @@
   }
 
   function renderConfigureTab(d, c) {
-    c.innerHTML = '<div class="' + C.card + ' max-w-2xl">' +
-      '<div class="font-medium mb-4">Configure</div>' +
-      '<label class="' + C.label + '">Agent name</label><input id="cf_name" class="' + C.input + ' mb-3" value="' + esc(d.name) + '"/>' +
-      '<label class="' + C.label + '">Purpose / instructions</label>' +
-      '<textarea id="cf_desc" rows="4" class="' + C.input + ' mb-3" placeholder="Describe what this agent should do, in plain language.">' + esc(d.description || "") + "</textarea>" +
-      '<label class="' + C.label + '">Languages</label>' +
-      '<div class="text-sm text-on-surface-variant mb-4">' + esc(langLine(d.languages)) + ' <span class="text-xs">(detected from calls; set per agent voice mapping in advanced settings)</span></div>' +
-      '<button id="cf_save" class="' + C.btn + '">Save changes</button></div>';
+    const row = (ic, label, content) =>
+      '<div class="py-5 border-b border-outline-variant/30 last:border-0">' +
+      '<div class="flex items-start gap-3 mb-3"><span class="text-primary-container mt-0.5">' + icon(ic, 18) + "</span>" +
+      '<div class="font-medium text-sm">' + esc(label) + "</div></div>" + content + "</div>";
+
+    const identityRow = row("badge", "Agent Identity",
+      '<div class="grid md:grid-cols-2 gap-4">' +
+      '<div><label class="' + C.label + '">Agent name</label>' +
+      '<input id="cf_name" class="' + C.input + '" value="' + esc(d.name) + '"/></div>' +
+      '<div><label class="' + C.label + '">Role description</label>' +
+      '<input class="' + C.input + ' opacity-60" value="' + esc(d.description || "Not set") + '" disabled/></div>' +
+      "</div>");
+
+    const purposeRow = row("description", "Purpose and Instructions",
+      '<label class="' + C.label + '">What should this agent do?</label>' +
+      '<textarea id="cf_desc" rows="5" class="' + C.input + '" placeholder="Handle incoming calls, answer FAQs and book appointments.">' +
+      esc(d.description || "") + "</textarea>" +
+      '<p class="text-xs text-on-surface-variant mt-2">Write in plain language. The agent will follow these instructions on every call.</p>');
+
+    const langText = (d.languages && d.languages.length ? d.languages.join(" - ") : "No calls yet. Language is auto-detected.");
+    const langRow = row("language", "Languages",
+      '<div class="flex items-center gap-3 p-3 rounded-lg bg-surface-container border border-outline-variant/40">' +
+      icon("language", 18) +
+      '<div><div class="text-sm font-medium">' + esc(langText) + "</div>" +
+      '<div class="text-xs text-on-surface-variant mt-0.5">Detected from call activity. Voice mapping is in advanced settings.</div></div></div>');
+
+    c.innerHTML = '<div class="max-w-2xl"><div class="' + C.card + ' p-6">' +
+      identityRow + purposeRow + langRow +
+      '<div class="pt-5 flex items-center gap-3">' +
+      '<button id="cf_save" class="' + C.btn + '">Save changes</button>' +
+      '<span id="cf_msg" class="text-sm text-on-surface-variant"></span></div>' +
+      "</div></div>";
+
     bind("cf_save", "click", async () => {
+      const msg = document.getElementById("cf_msg");
+      msg.textContent = "Saving...";
       try {
         await api("/v1/agents/" + d.agent_id, { method: "PATCH", body: {
           name: document.getElementById("cf_name").value.trim(),
           description: document.getElementById("cf_desc").value.trim() } });
-        toast("Saved"); agentDetail(d.agent_id, "configure");
-      } catch (e) { toast(e.message, "error"); }
+        msg.className = "text-sm text-secondary"; msg.textContent = "Saved";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 2500);
+      } catch (e) { msg.className = "text-sm text-error"; msg.textContent = e.message; }
     });
   }
 
@@ -1088,7 +1116,7 @@
       '<p class="text-sm text-on-surface-variant mb-3">Pick a business goal to add it to this agent.</p>' +
       '<div class="grid md:grid-cols-3 gap-3">' + templates + "</div></div>" +
       '<div class="font-medium mb-3">This agent\'s goals</div>' +
-      (existing ? '<div class="grid md:grid-cols-2 gap-3">' + existing + "</div>" : '<div class="text-sm text-on-surface-variant">No goals yet — add one above.</div>');
+      (existing ? '<div class="grid md:grid-cols-2 gap-3">' + existing + "</div>" : '<div class="text-sm text-on-surface-variant">No goals yet -- add one above.</div>');
     document.querySelectorAll(".goal-tpl").forEach((b) => b.addEventListener("click", async () => {
       const [name, label, ask, success] = GOAL_TEMPLATES[b.dataset.i];
       const desc = (ask.length ? "Ask for: " + ask.join(", ") + ". " : "") + "Success when: " + success + ".";
@@ -1106,8 +1134,55 @@
   }
 
   function renderCallsTab(d, c) {
-    c.innerHTML = '<div class="' + C.card + '"><div class="font-medium mb-3">Calls handled by this agent</div>' +
-      recentCallsTable(d.recent_calls) + "</div>";
+    const calls = d.recent_calls || [];
+    const totalCalls = d.performance ? d.performance.calls : calls.length;
+    const successful = calls.filter((x) => x.outcome === "Completed").length;
+
+    // Summary strip.
+    const strip = totalCalls > 0
+      ? '<div class="flex flex-wrap gap-4 mb-5">' +
+        summaryTile(totalCalls, "Total calls") + summaryTile(successful, "Successful") +
+        summaryTile(d.performance ? (d.performance.containment_rate + "%") : "--", "AI containment") +
+        summaryTile(d.performance ? (money(d.performance.cost_per_minute) || "--") : "--", "Avg cost/min") +
+        "</div>" : "";
+
+    // Table.
+    const th = (t, extra) => '<th class="px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-on-surface-variant ' + (extra || "text-left") + '">' + t + "</th>";
+    const rows = calls.map((x) => {
+      const [ic, cls] = OUTCOME_ICON[x.outcome] || ["•", ""];
+      return '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/30 transition-colors last:border-0">' +
+        '<td class="px-4 py-3 text-sm font-medium">' + esc(x.caller) + "</td>" +
+        '<td class="px-4 py-3 text-sm text-on-surface-variant">' + esc(x.goal || "--") + "</td>" +
+        '<td class="px-4 py-3 text-sm"><span class="' + cls + '">' + ic + " " + esc(x.outcome) + "</span></td>" +
+        '<td class="px-4 py-3 text-sm">' + fmtDur(x.duration_ms) + "</td>" +
+        '<td class="px-4 py-3 text-sm">' + (x.cost == null ? "--" : "₹" + x.cost) + "</td>" +
+        '<td class="px-4 py-3 text-xs text-on-surface-variant">' + fmtDate(x.time) + "</td>" +
+        '<td class="px-4 py-3 text-right"><a href="#/calls/' + esc(x.id) + '" class="' + outBtn + ' text-xs">View</a></td>' +
+        "</tr>";
+    }).join("");
+
+    const empty = '<div class="text-center py-16">' +
+      '<div class="text-primary-container mb-3">' + icon("call", 36) + "</div>" +
+      '<div class="text-sm font-medium">No calls yet</div>' +
+      '<p class="text-xs text-on-surface-variant mt-1">Calls handled by this agent will appear here.</p></div>';
+
+    c.innerHTML = strip +
+      '<div class="' + C.card + ' p-0 overflow-hidden">' +
+      '<div class="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between">' +
+      '<div class="font-medium">Calls</div>' +
+      (totalCalls ? '<div class="text-sm text-on-surface-variant">' + totalCalls + " total</div>" : "") + "</div>" +
+      (calls.length ? '<div class="overflow-x-auto"><table class="w-full">' +
+        '<thead class="bg-surface-container/30"><tr>' +
+        [["Caller"], ["Goal"], ["Outcome"], ["Duration"], ["Cost"], ["Time"], ["", "text-right"]].map(([h, x]) => th(h, x)).join("") +
+        "</tr></thead><tbody>" + rows + "</tbody></table></div>" +
+        '<div class="px-4 py-3 border-t border-outline-variant/20 text-xs text-on-surface-variant">' +
+        calls.length + " of " + totalCalls + " shown</div>"
+        : empty) + "</div>";
+  }
+
+  function summaryTile(val, label) {
+    return '<div class="flex flex-col gap-0.5"><div class="text-xl font-semibold">' + esc(val) + "</div>" +
+      '<div class="text-xs text-on-surface-variant">' + esc(label) + "</div></div>";
   }
 
   async function renderAnalyticsTab(d, c) {
@@ -1151,7 +1226,7 @@
       let tools = [], kbs = [];
       try { tools = await api("/v1/tools"); } catch (e) {}
       try { kbs = await api("/v1/knowledge-bases"); } catch (e) {}
-      if (!tools.length && !kbs.length) { line(false, "No tools or knowledge connected yet — configure them first."); return; }
+      if (!tools.length && !kbs.length) { line(false, "No tools or knowledge connected yet -- configure them first."); return; }
       for (const t of tools) {
         try { const r = await api("/v1/tools/" + t.id + "/test", { method: "POST", body: { arguments: {} } });
           line(r.status === "succeeded", "Tool '" + t.name + "': " + r.status + (r.error ? " (" + r.error + ")" : "")); }
