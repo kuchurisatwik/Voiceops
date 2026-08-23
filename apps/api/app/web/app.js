@@ -1658,49 +1658,133 @@
 /* ---- Tools --------------------------------------------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, pageHeader, app, toast, bind } = V;
+  const { api, esc, C, views, layout, app, toast, bind, icon } = V;
+
+  const KIND_META = {
+    calendar: { icon: "calendar_month", color: "#4f46e5", label: "Calendar", desc: "Book appointments and manage scheduling" },
+    human_transfer: { icon: "support_agent", color: "#006a61", label: "Human Transfer", desc: "Transfer calls to a human agent when needed" },
+    webhook: { icon: "webhook", color: "#3130c0", label: "Webhook", desc: "Call an external API with custom payload" },
+  };
+
+  function kindPill(kind) {
+    const m = KIND_META[kind] || { icon: "build", color: "#777587", label: kind };
+    return '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium" style="background:' + m.color + '18;color:' + m.color + '">' +
+      '<span class="material-symbols-outlined" style="font-size:12px">' + m.icon + "</span>" + esc(m.label) + "</span>";
+  }
+  function statusDot(enabled) {
+    return '<span class="inline-flex items-center gap-1.5 text-sm ' + (enabled ? "text-secondary" : "text-on-surface-variant") + '">' +
+      '<span style="width:7px;height:7px;border-radius:9999px;background:' + (enabled ? "#006a61" : "#c7c4d8") + '"></span>' +
+      (enabled ? "Active" : "Disabled") + "</span>";
+  }
 
   views.tools = async function () {
-    app().innerHTML = layout("tools", pageHeader("Tools",
-      '<button id="new" class="' + C.btn + '">' + V.icon("add", 18) + "New tool</button>") +
-      '<div id="list" class="text-on-surface-variant">Loading…</div>');
+    const header =
+      '<div class="flex items-start justify-between mb-6"><div>' +
+      '<h1 class="' + C.h1 + '">Tools</h1>' +
+      '<p class="text-on-surface-variant mt-1 text-sm">Connect your agents to calendars, CRMs, and external services.</p></div>' +
+      '<button id="new" class="' + C.btn + '"> New Tool</button></div>';
+    app().innerHTML = layout("tools", header + '<div id="list" class="text-on-surface-variant">Loading...</div>');
     bind("new", "click", showCreate);
     await refresh();
   };
+
   async function refresh() {
-    const tools = await api("/v1/tools");
-    const rows = (tools || []).map((t) =>
-      "<tr><td class='" + C.td + "'>" + esc(t.name) + "</td><td class='" + C.td + "'><span class='" + C.pill + "'>" + esc(t.kind) + "</span></td>" +
-      "<td class='" + C.td + "'>" + (t.enabled ? "enabled" : "disabled") + "</td><td class='" + C.td + "'>INR " + esc(t.cost_inr) + "</td>" +
-      "<td class='" + C.td + "'><button class='text-primary-container hover:underline tool_test' data-id='" + esc(t.id) + "'>test</button></td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='5'>No tools yet.</td></tr>";
+    let tools = [];
+    try { tools = await api("/v1/tools"); } catch (e) {}
+
+    if (!tools || !tools.length) {
+      document.getElementById("list").innerHTML =
+        '<div class="mb-6"><div class="text-sm font-medium mb-3 text-on-surface-variant uppercase tracking-wide">Available integrations</div>' +
+        '<div class="grid md:grid-cols-3 gap-4">' + Object.entries(KIND_META).map(([k, m]) =>
+          '<div class="' + C.card + ' hover:border-primary-container/40 transition cursor-pointer tpl-add" data-kind="' + k + '">' +
+          '<div class="flex items-center gap-3 mb-2"><span class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:' + m.color + '18"><span class="material-symbols-outlined text-sm" style="color:' + m.color + ';font-size:20px">' + m.icon + "</span></span>" +
+          '<div class="font-medium">' + esc(m.label) + "</div></div>" +
+          '<p class="text-xs text-on-surface-variant">' + esc(m.desc) + "</p>" +
+          '<button class="' + C.btn + ' w-full justify-center mt-3 text-xs">Add</button></div>'
+        ).join("") + "</div>" +
+        '<div class="' + C.card + ' text-center py-12 mt-4">' + icon("build", 36) +
+        '<div class="font-medium mt-2">No tools configured yet</div>' +
+        '<p class="text-sm text-on-surface-variant mt-1">Add a tool above to let your agents take actions during calls.</p></div>';
+      document.querySelectorAll(".tpl-add").forEach((b) => b.addEventListener("click", () => showCreate(b.dataset.kind)));
+      return;
+    }
+
+    const th = (t, extra) => '<th class="px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-on-surface-variant ' + (extra || "text-left") + '">' + t + "</th>";
+    const rows = tools.map((t) => {
+      const m = KIND_META[t.kind] || { icon: "build", color: "#777587" };
+      return '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/30 transition-colors last:border-0">' +
+        '<td class="px-4 py-3"><div class="flex items-center gap-3">' +
+        '<span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:' + m.color + '18">' +
+        '<span class="material-symbols-outlined" style="color:' + m.color + ';font-size:18px">' + m.icon + "</span></span>" +
+        '<div><div class="font-medium text-sm">' + esc(t.name.replace(/_/g, " ")) + "</div>" +
+        (t.description ? '<div class="text-xs text-on-surface-variant">' + esc(t.description) + "</div>" : "") + "</div></div></td>" +
+        '<td class="px-4 py-3">' + kindPill(t.kind) + "</td>" +
+        '<td class="px-4 py-3">' + statusDot(t.enabled) + "</td>" +
+        '<td class="px-4 py-3 text-sm">' + (t.cost_inr > 0 ? "INR " + t.cost_inr + " / call" : "Free") + "</td>" +
+        '<td class="px-4 py-3 text-right"><button class="' + C.ghost + ' text-xs px-3 py-1.5 tool_test mr-2" data-id="' + esc(t.id) + '">Test</button></td></tr>';
+    }).join("");
+
     document.getElementById("list").innerHTML =
-      '<div class="' + C.card + '"><table class="w-full"><thead><tr>' +
-      ["Name", "Kind", "State", "Cost", ""].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+      '<div class="' + C.card + ' p-0 overflow-hidden">' +
+      '<div class="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between">' +
+      '<div class="font-medium">Configured tools</div>' +
+      '<div class="text-sm text-on-surface-variant">' + tools.length + " tool" + (tools.length === 1 ? "" : "s") + "</div></div>" +
+      '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-surface-container/30"><tr>' +
+      [["Tool"], ["Type"], ["Status"], ["Cost"], ["", "text-right"]].map(([h, x]) => th(h, x)).join("") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
+
     document.querySelectorAll(".tool_test").forEach((b) => b.addEventListener("click", async () => {
+      b.textContent = "Testing..."; b.disabled = true;
       try {
         const r = await api("/v1/tools/" + b.dataset.id + "/test", { method: "POST", body: { arguments: {} } });
-        toast("Test: " + r.status + (r.error ? " (" + r.error + ")" : ""), r.status === "succeeded" ? "" : "error");
+        const ok = r.status === "succeeded";
+        toast((ok ? "✓ " : "✕ ") + "Test " + r.status + (r.error ? ": " + r.error : ""), ok ? "" : "error");
       } catch (e) { toast(e.message, "error"); }
+      finally { b.textContent = "Test"; b.disabled = false; }
     }));
   }
-  function showCreate() {
-    document.getElementById("list").insertAdjacentHTML("beforebegin",
-      '<div id="box" class="' + C.card + ' mb-4"><div class="font-medium mb-3">New tool</div>' +
-      '<div class="grid md:grid-cols-2 gap-3">' +
-      '<div><label class="' + C.label + '">Name</label><input id="t_name" class="' + C.input + '" placeholder="book_appointment"/></div>' +
-      '<div><label class="' + C.label + '">Kind</label><select id="t_kind" class="' + C.input + '">' +
-      '<option value="calendar">calendar</option><option value="human_transfer">human_transfer</option><option value="webhook">webhook</option></select></div>' +
-      "</div><div class='mt-3 flex gap-2'><button id='t_save' class='" + C.btn + "'>Create</button>" +
-      "<button id='t_cancel' class='" + C.ghost + "'>Cancel</button></div></div>");
-    bind("t_cancel", "click", () => document.getElementById("box").remove());
-    bind("t_save", "click", async () => {
+
+  function showCreate(presetKind) {
+    const kindOpts = Object.entries(KIND_META).map(([k, m]) =>
+      '<option value="' + k + '"' + (k === presetKind ? " selected" : "") + ">" + m.label + "</option>").join("");
+    const modal = document.createElement("div");
+    modal.id = "tool-modal";
+    modal.className = "fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-6 overflow-auto";
+    modal.innerHTML =
+      '<div class="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg mt-16 p-6">' +
+      '<div class="flex items-center justify-between mb-4"><h2 class="text-lg font-semibold">New Tool</h2>' +
+      '<button id="tm-close" class="text-on-surface-variant">' + icon("close", 20) + "</button></div>" +
+      '<div class="space-y-4">' +
+      '<div><label class="' + C.label + '">Tool name</label>' +
+      '<input id="t_name" class="' + C.input + '" placeholder="e.g. book_appointment"/>' +
+      '<p class="text-xs text-on-surface-variant mt-1">Use lowercase with underscores. The agent will refer to this tool by name.</p></div>' +
+      '<div><label class="' + C.label + '">Type</label><select id="t_kind" class="' + C.input + '">' + kindOpts + "</select></div>" +
+      '<div><label class="' + C.label + '">Description (optional)</label>' +
+      '<input id="t_desc" class="' + C.input + '" placeholder="What does this tool do?"/></div>' +
+      '<div class="grid grid-cols-2 gap-3">' +
+      '<div><label class="' + C.label + '">Cost per call (INR)</label>' +
+      '<input id="t_cost" class="' + C.input + '" type="number" min="0" step="0.1" value="0"/></div>' +
+      '<div><label class="' + C.label + '">Timeout (ms)</label>' +
+      '<input id="t_timeout" class="' + C.input + '" type="number" min="100" value="300"/></div></div>' +
+      '</div><div class="mt-5 flex gap-2">' +
+      '<button id="t_save" class="' + C.btn + '">Create tool</button>' +
+      '<button id="t_cancel" class="' + C.ghost + '">Cancel</button></div></div>';
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+    document.getElementById("tm-close").addEventListener("click", () => modal.remove());
+    document.getElementById("t_cancel").addEventListener("click", () => modal.remove());
+    document.getElementById("t_save").addEventListener("click", async () => {
       const name = document.getElementById("t_name").value.trim();
-      if (!name) return toast("Name required", "error");
+      if (!name) return toast("Tool name required", "error");
       try {
-        await api("/v1/tools", { method: "POST", body: { name, kind: document.getElementById("t_kind").value } });
-        document.getElementById("box").remove(); toast("Tool created"); await refresh();
+        await api("/v1/tools", { method: "POST", body: {
+          name, kind: document.getElementById("t_kind").value,
+          description: document.getElementById("t_desc").value.trim() || null,
+          cost_inr: parseFloat(document.getElementById("t_cost").value) || 0,
+          timeout_ms: parseInt(document.getElementById("t_timeout").value) || 300,
+        } });
+        modal.remove(); toast("Tool created");
+        await refresh();
       } catch (e) { toast(e.message, "error"); }
     });
   }
