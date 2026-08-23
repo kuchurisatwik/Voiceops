@@ -864,39 +864,50 @@
   async function agentDetail(id, tab) {
     tab = TABS.includes(tab) ? tab : "overview";
     app().innerHTML = layout("agents",
-      '<a href="#/agents" class="text-sm text-primary-container hover:underline">← All Agents</a>' +
-      '<div id="d" class="mt-3 text-on-surface-variant">Loading…</div>');
+      '<a href="#/agents" class="inline-flex items-center gap-1 text-sm text-on-surface-variant hover:text-on-surface mb-4">' +
+      icon("arrow_back", 16) + "All Agents</a>" +
+      '<div id="d" class="text-on-surface-variant">Loading…</div>');
     let d;
     try { d = await api("/v1/analytics/agents/" + id); }
     catch (e) { document.getElementById("d").textContent = e.message; return; }
 
     const actions = headerActions(d);
-    const tabsBar = '<div class="flex gap-1 border-b border-outline-variant/40 mb-6 overflow-x-auto">' +
-      TABS.map((t) => '<a href="#/agents/' + esc(id) + "/" + t + '" class="px-3 py-2 text-sm capitalize whitespace-nowrap ' +
-        (t === tab ? "border-b-2 border-primary-container text-primary-container font-medium" : "text-on-surface-variant hover:text-on-surface") + '">' + t + "</a>").join("") + "</div>";
+    const langBadge = d.languages && d.languages.length
+      ? '<span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant">' +
+        icon("language", 14) + esc(d.languages.join(" · ")) + "</span>" : "";
+    const phoneBadge = d.phone_number
+      ? '<span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant">' +
+        icon("call", 14) + esc(d.phone_number) + "</span>" : "";
+
+    const tabsBar = '<div class="flex gap-0 border-b border-outline-variant/40 mt-6 mb-0 overflow-x-auto">' +
+      TABS.map((t) => '<a href="#/agents/' + esc(id) + "/" + t +
+        '" class="px-4 py-2.5 text-sm capitalize whitespace-nowrap transition-colors ' +
+        (t === tab ? "border-b-2 border-primary-container text-primary-container font-medium"
+                   : "text-on-surface-variant hover:text-on-surface border-b-2 border-transparent") + '">' +
+        t.charAt(0).toUpperCase() + t.slice(1) + "</a>").join("") + "</div>";
 
     document.getElementById("d").innerHTML =
-      '<div class="flex items-start justify-between mb-4 mt-1"><div>' +
-      '<h1 class="' + C.h1 + '">' + esc(d.name) + "</h1>" +
-      '<div class="text-sm text-on-surface-variant mt-1">' + esc(d.description || "No description yet") + "</div>" +
-      '<div class="mt-2 flex items-center gap-3 text-sm">' + statusBadge(d.status) +
-      '<span class="text-on-surface-variant">' + esc(langLine(d.languages)) + "</span>" +
-      (d.phone_number ? '<span class="text-on-surface-variant">' + esc(d.phone_number) + "</span>" : "") + "</div></div>" +
-      '<div class="flex gap-2">' + actions + "</div></div>" +
-      tabsBar + '<div id="tabc"></div>';
+      '<div class="flex items-start justify-between gap-4 p-6 bg-surface-container-lowest rounded-xl border border-outline-variant/40">' +
+      '<div><div class="flex items-center gap-3 mb-1"><h1 class="text-xl font-semibold">' + esc(d.name) + "</h1>" +
+      statusBadge(d.status) + "</div>" +
+      '<div class="text-sm text-on-surface-variant mb-2">' + esc(d.description || "No description yet") + "</div>" +
+      '<div class="flex flex-wrap items-center gap-2">' + langBadge + phoneBadge + "</div></div>" +
+      '<div class="flex gap-2 shrink-0">' + actions + "</div></div>" +
+      tabsBar +
+      '<div id="tabc" class="pt-6"></div>';
 
     bindHeaderActions(d);
     renderTab(d, tab);
   }
 
   function headerActions(d) {
-    const test = '<button id="a_test" class="' + C.ghost + '">' + icon("mic", 18) + "Test Agent</button>";
-    if (d.status === "draft") return '<button id="a_setup" class="' + C.btn + '">Complete Setup</button>' + test;
-    if (d.status === "ready") return '<button id="a_deploy" class="' + C.btn + '">' + icon("rocket_launch", 18) + "Deploy</button>" + test;
-    const pause = d.raw_status === "paused"
+    const testBtn = '<button id="a_test" class="' + C.ghost + '">' + icon("mic", 16) + "Test</button>";
+    if (d.status === "draft") return '<button id="a_setup" class="' + C.btn + '">Complete Setup</button>' + testBtn;
+    if (d.status === "ready") return '<button id="a_deploy" class="' + C.btn + '">' + icon("rocket_launch", 16) + "Deploy</button>" + testBtn;
+    const pauseBtn = d.raw_status === "paused"
       ? '<button id="a_resume" class="' + C.btn + '">Resume</button>'
       : '<button id="a_pause" class="' + C.ghost + '">Pause</button>';
-    return test + '<a href="#/agents/' + esc(d.agent_id) + '/configure" class="' + C.ghost + '">Edit</a>' + pause;
+    return testBtn + '<a href="#/agents/' + esc(d.agent_id) + '/configure" class="' + C.ghost + '">Edit</a>' + pauseBtn;
   }
   function bindHeaderActions(d) {
     bind("a_test", "click", () => testModal(d));
@@ -921,83 +932,118 @@
     if (tab === "analytics") return renderAnalyticsTab(d, c);
   }
 
+  // ---- Readiness ------------------------------------------------------------
   function readinessPanel(d) {
     const r = d.readiness;
-    const items = r.items.map((i) =>
-      '<div class="flex items-center gap-2 py-1"><span class="' + (i.done ? "text-secondary" : "text-[#b45309]") + '">' +
-      (i.done ? "✓" : "⚠") + "</span><span class=\"text-sm\">" + esc(i.label) + "</span></div>").join("");
     const done = r.completed >= r.total;
-    return '<div class="' + C.card + ' mb-6">' +
-      '<div class="flex items-center justify-between mb-2"><div class="font-medium">Agent readiness</div>' +
-      '<div class="text-sm ' + (done ? "text-secondary" : "text-on-surface-variant") + '">' + (done ? "✓ Ready to deploy" : r.completed + "/" + r.total) + "</div></div>" +
-      '<div class="grid md:grid-cols-2 gap-x-6">' + items + "</div>" +
-      (r.ready ? '<button id="rp_deploy" class="' + C.btn + ' mt-4">' + icon("rocket_launch", 18) + "Deploy agent</button>"
-        : '<p class="text-sm text-on-surface-variant mt-3">Complete the steps above, then deploy.</p>') + "</div>";
+    const items = r.items.map((i) =>
+      '<div class="flex items-center gap-2"><span class="' + (i.done ? "text-secondary" : "text-[#b45309]") + '">' +
+      icon(i.done ? "check_circle" : "radio_button_unchecked", 18) + "</span>" +
+      '<span class="text-sm ' + (i.done ? "" : "text-on-surface-variant") + '">' + esc(i.label) + "</span></div>").join("");
+    return '<div class="' + C.card + ' mb-6 p-5">' +
+      '<div class="flex items-center justify-between mb-4">' +
+      '<div class="font-medium">Setup checklist</div>' +
+      '<div class="text-sm ' + (done ? "text-secondary" : "text-on-surface-variant") + ' flex items-center gap-1">' +
+      (done ? icon("check_circle", 16) : "") + r.completed + "/" + r.total + " complete</div></div>" +
+      '<div class="grid md:grid-cols-2 gap-3 mb-5">' + items + "</div>" +
+      '<div class="pt-4 border-t border-outline-variant/30">' +
+      (r.ready ? '<button id="rp_deploy" class="' + C.btn + '">' + icon("rocket_launch", 16) + "Deploy agent</button>"
+        : '<p class="text-sm text-on-surface-variant">Complete all steps above, then deploy.</p>') + "</div></div>";
   }
 
+  // ---- Performance strip ----------------------------------------------------
   function perfGrid(p, calls) {
-    return '<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">' +
-      metric("Calls", p.calls) +
-      metric("Goal completion", rate(p.goal_completion_rate, calls)) +
-      metric("AI containment", rate(p.containment_rate, calls)) +
-      metric("Successful", p.successful_calls) +
-      metric("Avg duration", fmtDur(p.average_duration_ms)) +
-      metric("Cost / min", money(p.cost_per_minute)) +
-      metric("Cost / successful", p.cost_per_successful_outcome == null ? "—" : "₹" + p.cost_per_successful_outcome) +
-      metric("Health", calls ? p.health_score + "/100" : "—") + "</div>";
+    const kpi = (label, val) =>
+      '<div class="' + C.card + ' p-4"><div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-1">' + label +
+      '</div><div class="text-2xl font-semibold">' + val + "</div></div>";
+    const na = calls === 0;
+    return '<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">' +
+      kpi("Calls", p.calls) +
+      kpi("Goal completion", na ? "—" : p.goal_completion_rate + "%") +
+      kpi("AI containment", na ? "—" : p.containment_rate + "%") +
+      kpi("Successful", p.successful_calls) +
+      kpi("Avg duration", na ? "—" : fmtDur(p.average_duration_ms)) +
+      kpi("Cost / min", na ? "—" : money(p.cost_per_minute)) +
+      kpi("Cost / outcome", p.cost_per_successful_outcome == null ? "—" : "₹" + p.cost_per_successful_outcome) +
+      '<div class="' + C.card + ' p-4"><div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-1">Health</div>' +
+      (na ? '<div class="text-2xl font-semibold">—</div>' : healthText(p.health_score)) + "</div>" +
+      "</div>";
   }
 
+  // ---- Issues ---------------------------------------------------------------
   function issuesPanel(issues) {
     if (!issues || !issues.length) return "";
-    return '<div class="mb-6"><div class="font-medium mb-3 flex items-center gap-2">' + icon("notifications_active", 20) + "Needs Attention</div>" +
-      '<div class="space-y-3">' + issues.map((a) => {
-        const border = a.severity === "high" ? "border-error/50" : "border-[#b45309]/40";
-        const icCls = a.severity === "high" ? "text-error" : "text-[#b45309]";
-        return '<div class="' + C.card + " " + border + ' flex items-start justify-between gap-4">' +
-          '<div class="flex items-start gap-3"><span class="' + icCls + '">' + icon("warning", 22) + "</span>" +
-          '<div><div class="font-medium">' + esc(a.title) + "</div><div class=\"text-sm text-on-surface-variant mt-0.5\">" + esc(a.detail) + "</div></div></div>" +
-          '<a href="' + esc(a.action.href) + '" class="' + C.ghost + ' shrink-0">' + esc(a.action.label) + "</a></div>";
-      }).join("") + "</div></div>";
+    const items = issues.map((a) => {
+      const sev = a.severity === "high";
+      return '<div class="flex items-start justify-between gap-4 py-3 border-b border-outline-variant/20 last:border-0">' +
+        '<div class="flex items-start gap-3"><span class="' + (sev ? "text-error" : "text-[#b45309]") + ' mt-0.5">' + icon("warning", 18) + "</span>" +
+        '<div><div class="text-sm font-medium">' + esc(a.title) + "</div>" +
+        '<div class="text-xs text-on-surface-variant mt-0.5">' + esc(a.detail) + "</div></div></div>" +
+        '<a href="' + esc(a.action.href) + '" class="' + outBtn + ' shrink-0 text-xs">' + esc(a.action.label) + "</a></div>";
+    }).join("");
+    return '<div class="' + C.card + ' mb-6 p-5"><div class="flex items-center gap-2 font-medium mb-2">' +
+      icon("warning_amber", 18) + "Needs Attention</div>" + items + "</div>";
   }
 
+  // ---- Goals ----------------------------------------------------------------
   function goalPerfList(goals) {
-    if (!goals || !goals.length) return '<div class="text-sm text-on-surface-variant">No goal outcomes yet.</div>';
+    if (!goals || !goals.length) {
+      return '<div class="text-center py-8"><div class="text-on-surface-variant text-sm">No goal outcomes yet</div>' +
+        '<p class="text-xs text-on-surface-variant mt-1">Goal results will appear once calls are handled.</p></div>';
+    }
     return goals.map((g) => {
-      const color = g.completion_rate >= 80 ? "#006a61" : (g.completion_rate >= 50 ? "#b45309" : "#ba1a1a");
-      return '<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span>' + esc(g.name) + "</span>" +
-        '<span class="text-on-surface-variant">' + g.completion_rate + "% · " + g.completed + "/" + g.total + "</span></div>" +
-        '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + g.completion_rate +
-        '%;height:8px;border-radius:9999px;background:' + color + '"></div></div></div>';
+      const pct = g.completion_rate;
+      const color = pct >= 80 ? "#006a61" : (pct >= 50 ? "#b45309" : "#ba1a1a");
+      const label = pct >= 80 ? "text-secondary" : (pct >= 50 ? "text-[#b45309]" : "text-error");
+      return '<div class="py-3 border-b border-outline-variant/20 last:border-0">' +
+        '<div class="flex items-center justify-between mb-2"><span class="text-sm font-medium">' + esc(g.name) + "</span>" +
+        '<span class="text-sm font-semibold ' + label + '">' + pct + "%</span></div>" +
+        '<div class="flex items-center gap-3">' +
+        '<div class="flex-1" style="height:6px;border-radius:9999px;background:#e5eeff"><div style="width:' + pct +
+        '%;height:6px;border-radius:9999px;background:' + color + '"></div></div>' +
+        '<span class="text-xs text-on-surface-variant">' + g.completed + "/" + g.total + "</span></div></div>";
     }).join("");
   }
 
+  // ---- Recent calls ---------------------------------------------------------
   function recentCallsTable(calls) {
-    const rows = (calls || []).map((c) => {
+    if (!calls || !calls.length) {
+      return '<div class="text-center py-8 text-sm text-on-surface-variant">No calls yet</div>';
+    }
+    const rows = calls.map((c) => {
       const [ic, cls] = OUTCOME_ICON[c.outcome] || ["•", ""];
-      return "<tr><td class='" + C.td + "'>" + esc(c.caller) + "</td>" +
-        "<td class='" + C.td + "'>" + esc(c.goal) + "</td>" +
-        "<td class='" + C.td + "'><span class='" + cls + "'>" + ic + " " + esc(c.outcome) + "</span></td>" +
-        "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td>" +
-        "<td class='" + C.td + "'>" + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
-        "<td class='" + C.td + "'>" + fmtDate(c.time) + "</td>" +
-        "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/calls/" + esc(c.id) + "'>view</a></td></tr>";
-    }).join("") || "<tr><td class='" + C.td + "' colspan='7'>No calls yet.</td></tr>";
-    return '<div class="overflow-x-auto"><table class="w-full"><thead><tr>' +
-      ["Caller", "Goal", "Outcome", "Duration", "Cost", "Time", ""].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+      return '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/30 transition-colors last:border-0">' +
+        '<td class="py-3 pr-4 text-sm">' + esc(c.caller) + "</td>" +
+        '<td class="py-3 pr-4 text-sm text-on-surface-variant">' + esc(c.goal) + "</td>" +
+        '<td class="py-3 pr-4 text-sm"><span class="' + cls + '">' + ic + " " + esc(c.outcome) + "</span></td>" +
+        '<td class="py-3 pr-4 text-sm">' + fmtDur(c.duration_ms) + "</td>" +
+        '<td class="py-3 pr-4 text-sm">' + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
+        '<td class="py-3 text-xs text-on-surface-variant">' + fmtDate(c.time) + "</td></tr>";
+    }).join("");
+    const th = (t) => '<th class="pb-2 pr-4 text-xs font-medium uppercase tracking-wide text-on-surface-variant text-left">' + t + "</th>";
+    return '<div class="overflow-x-auto"><table class="w-full">' +
+      '<thead><tr>' + ["Caller","Goal","Outcome","Duration","Cost","Time"].map(th).join("") + "</tr></thead>" +
+      "<tbody>" + rows + "</tbody></table></div>";
   }
 
+  // ---- Overview tab ---------------------------------------------------------
   function renderOverviewTab(d, c) {
-    // Emphasis by lifecycle: draft/ready -> setup; needs_attention -> issues; active -> performance.
     const parts = [];
-    if (d.status === "draft" || d.status === "ready") parts.push(readinessPanel(d));
-    if (d.status === "needs_attention") parts.push(issuesPanel(d.issues));
-    if (d.performance.calls > 0 || d.status === "active" || d.status === "needs_attention")
+    if (d.status === "draft" || d.status === "ready") { parts.push(readinessPanel(d)); }
+    else {
+      if (d.status === "needs_attention") parts.push(issuesPanel(d.issues));
       parts.push(perfGrid(d.performance, d.performance.calls));
-    if (d.status !== "needs_attention") parts.push(issuesPanel(d.issues));
-    parts.push('<div class="grid lg:grid-cols-2 gap-6">' +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Goal Performance</div>' + goalPerfList(d.goals) + "</div>" +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Recent Calls</div>' + recentCallsTable((d.recent_calls || []).slice(0, 6)) + "</div></div>");
+      if (d.status !== "needs_attention") parts.push(issuesPanel(d.issues));
+    }
+    const goalsCard = '<div class="' + C.card + ' p-5 h-full">' +
+      '<div class="font-medium mb-1">Business Goals</div>' +
+      '<div class="text-xs text-on-surface-variant mb-4">' + (d.goals_count || 0) + " configured</div>" +
+      goalPerfList(d.goals) + "</div>";
+    const recentCard = '<div class="' + C.card + ' p-5 h-full">' +
+      '<div class="font-medium mb-1">Recent Calls</div>' +
+      '<div class="text-xs text-on-surface-variant mb-4">' + (d.performance ? d.performance.calls : 0) + " total</div>" +
+      recentCallsTable((d.recent_calls || []).slice(0, 6)) + "</div>";
+    parts.push('<div class="grid lg:grid-cols-2 gap-6">' + goalsCard + recentCard + "</div>");
     c.innerHTML = parts.join("");
     bind("rp_deploy", "click", () => deployPanel(d));
   }
