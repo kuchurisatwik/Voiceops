@@ -781,20 +781,48 @@
     }
     return '<div class="' + C.card + ' flex flex-col h-full">' + head + body + "</div>";
   }
+  function initials(name) {
+    return (name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
+  }
+  function avatar(name) {
+    return '<span class="w-9 h-9 rounded-full bg-primary-container/10 text-primary-container flex items-center justify-center text-xs font-semibold shrink-0">' +
+      esc(initials(name)) + "</span>";
+  }
+  function healthCell(a) {
+    if (!a.calls) return '<span class="text-on-surface-variant">—</span>';
+    const s = a.health_score;
+    const color = s >= 80 ? "#006a61" : (s >= 70 ? "#b45309" : "#ba1a1a");
+    return '<div class="flex items-center gap-2"><div style="width:56px;height:6px;border-radius:9999px;background:#e5eeff">' +
+      '<div style="width:' + s + '%;height:6px;border-radius:9999px;background:' + color + '"></div></div>' +
+      '<span class="text-sm font-medium">' + s + "</span></div>";
+  }
+  function tcell(v, calls) {
+    // Muted em-dash when a metric isn't meaningful yet (no calls / no data).
+    if (v == null || v === "—") return '<td class="px-4 py-3 text-sm text-on-surface-variant">—</td>';
+    return '<td class="px-4 py-3 text-sm ' + (calls ? "" : "text-on-surface-variant") + '">' + esc(v) + "</td>";
+  }
+
   function tableView(list) {
     const rows = list.map((a) =>
-      "<tr><td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a>" +
-      '<div class="text-xs text-on-surface-variant">' + esc(a.description || "") + "</div></td>" +
-      "<td class='" + C.td + "'>" + statusBadge(a.status) + "</td>" +
-      "<td class='" + C.td + "'>" + a.calls + "</td>" +
-      "<td class='" + C.td + "'>" + rate(a.goal_success_rate, a.calls) + "</td>" +
-      "<td class='" + C.td + "'>" + rate(a.containment_rate, a.calls) + "</td>" +
-      "<td class='" + C.td + "'>" + money(a.cost_per_minute) + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.health_score : "—") + "</td></tr>"
+      '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/40 transition-colors">' +
+      '<td class="px-4 py-3"><div class="flex items-center gap-3">' + avatar(a.name) +
+      '<div class="min-w-0"><a class="font-medium hover:text-primary-container" href="#/agents/' + esc(a.agent_id) + '">' + esc(a.name) + "</a>" +
+      '<div class="text-xs text-on-surface-variant truncate max-w-[280px]">' + esc(a.description || "No description yet") + "</div></div></div></td>" +
+      '<td class="px-4 py-3">' + statusBadge(a.status) + "</td>" +
+      tcell(a.calls, true) +
+      tcell(a.calls ? a.goal_success_rate + "%" : null, a.calls) +
+      tcell(a.calls ? a.containment_rate + "%" : null, a.calls) +
+      tcell(a.cost_per_minute == null ? null : "₹" + a.cost_per_minute, a.calls) +
+      '<td class="px-4 py-3">' + healthCell(a) + "</td>" +
+      '<td class="px-4 py-3 text-right"><a href="#/agents/' + esc(a.agent_id) + '" class="' + outBtn + '">Open →</a></td>' +
+      "</tr>"
     ).join("");
-    return '<div class="' + C.card + '"><div class="overflow-x-auto"><table class="w-full"><thead><tr>' +
-      ["Agent", "Status", "Calls", "Goal", "Containment", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
+    const th = (h, extra) => '<th class="px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-on-surface-variant ' + (extra || "text-left") + '">' + h + "</th>";
+    return '<div class="' + C.card + ' p-0 overflow-hidden"><div class="overflow-x-auto"><table class="w-full">' +
+      '<thead><tr class="border-b border-outline-variant/40 bg-surface-container/30">' +
+      th("Agent") + th("Status") + th("Calls") + th("Goal") + th("Containment") + th("Cost/min") + th("Health") + th("", "text-right") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div>" +
+      '<div class="px-4 py-3 text-xs text-on-surface-variant border-t border-outline-variant/20">' + list.length + " agent" + (list.length === 1 ? "" : "s") + "</div></div>";
   }
 
   /* ---------- New Agent (guided template flow) ---------- */
