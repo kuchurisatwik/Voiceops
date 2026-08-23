@@ -1661,7 +1661,7 @@
             '<div class="text-xs text-on-surface-variant">' + s.label +
             (d.chunk_count ? " · " + d.chunk_count + " chunks" : "") +
             (d.error ? " · " + esc(d.error) : "") + '</div></div></div>' +
-            '<button class="doc-delete opacity-0 group-hover:opacity-100 transition-opacity text-on-surface-variant hover:text-error px-2 py-1 rounded" data-kb="' + esc(kb.id) + '" data-doc="' + esc(d.id) + '" title="Remove document">' +
+            '<button class="doc-delete text-on-surface-variant hover:text-error px-2 py-1 rounded transition-colors" data-kb="' + esc(kb.id) + '" data-doc="' + esc(d.id) + '" title="Remove document">' +
             icon("delete", 16) + '</button></div>';
         }).join("")
       : '<div class="text-sm text-on-surface-variant py-4 text-center">No documents yet. Add one below.</div>';
