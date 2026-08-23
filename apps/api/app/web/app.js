@@ -803,9 +803,10 @@
   }
 
   function healthText(score) {
-    const cls = score >= 80 ? "text-secondary" : (score >= 70 ? "text-[#b45309]" : "text-error");
-    const word = score >= 80 ? "Healthy" : (score >= 70 ? "Fair" : "At risk");
-    return '<span class="text-sm">Health <span class="' + cls + ' font-medium">' + score + "/100</span> · " + word + "</span>";
+    const color = score >= 80 ? "#006a61" : (score >= 70 ? "#b45309" : "#ba1a1a");
+    return '<span class="inline-flex items-center gap-1.5 text-sm">'
+      + '<span style="width:8px;height:8px;border-radius:9999px;background:' + color + '"></span>'
+      + '<span class="font-medium text-on-surface">' + score + "</span></span>";
   }
 
   function card(a) {
