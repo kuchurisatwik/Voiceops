@@ -254,7 +254,7 @@
 /* ---- Overview (business operations dashboard) --------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, app, fmtDur, bind } = V;
+  const { api, esc, C, views, layout, app, fmtDur, fmtDate, bind, icon } = V;
 
   let curRange = "7d";
   // Which time-series lines are visible.
@@ -268,6 +268,11 @@
     "Completed": "text-secondary", "Human Transfer": "text-[#b45309]",
     "Partial": "text-[#b45309]", "Failed": "text-error", "Abandoned": "text-on-surface-variant",
     "In Progress": "text-on-surface-variant",
+  };
+  const OUTCOME_ICON = {
+    "Completed": ["✓", "text-secondary"], "Human Transfer": ["↗", "text-[#b45309]"],
+    "Partial": ["⚠", "text-[#b45309]"], "Failed": ["✕", "text-error"],
+    "Abandoned": ["☎", "text-on-surface-variant"], "In Progress": ["•", "text-on-surface-variant"],
   };
 
   function trend(kpi, unit) {
@@ -514,7 +519,7 @@
       "<td class='" + C.td + "'><span class='" + (OUTCOME_COLOR[c.outcome] || "") + "'>" + (OUTCOME_ICON[c.outcome] || "") + " " + esc(c.outcome) + "</span></td>" +
       "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td>" +
       "<td class='" + C.td + "'>" + (c.cost == null ? "--" : "₹" + c.cost) + "</td>" +
-      "<td class='" + C.td + "'>" + V.fmtDate(c.time) + "</td></tr>"
+      "<td class='" + C.td + "'>" + fmtDate(c.time) + "</td></tr>"
     ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No calls yet.</td></tr>";
     return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
       '<div class="font-medium">Recent Calls</div>' +
