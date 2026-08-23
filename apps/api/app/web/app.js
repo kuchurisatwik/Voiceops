@@ -429,8 +429,61 @@
       (hasAgents ? "View agents" : "Create Agent") + "</button></div>";
   }
 
+
+  function agentStatusLabel(a) {
+    if (a.needs_attention) return '<span class="text-[#b45309]">⚠ Attention</span>';
+    if (!a.calls) return '<span class="text-on-surface-variant">○ Idle</span>';
+    return '<span class="text-secondary">● Healthy</span>';
+  }
+
+  function agentSection(agents) {
+    const shown = (agents || []).slice(0, 5);
+    const rows = shown.map((a) =>
+      "<tr" + (a.needs_attention ? " class='bg-error/5'" : "") + ">" +
+      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a></td>" +
+      "<td class='" + C.td + "'>" + agentStatusLabel(a) + "</td>" +
+      "<td class='" + C.td + "'>" + a.calls + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.goal_completion + "%" : "--") + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.containment + "%" : "--") + "</td>" +
+      "<td class='" + C.td + "'>" + (a.cost_per_min == null ? "--" : "\u20b9" + a.cost_per_min) + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? (function(h){var c=h>=80?"#006a61":h>=70?"#b45309":"#ba1a1a";return '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:9999px;background:'+c+'"></span><span class="text-sm font-medium">'+h+"</span></span>";})(a.health) : "--") + "</td></tr>"
+    ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No agents yet.</td></tr>";
+    return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
+      '<div class="font-medium">Agent Health</div>' +
+      '<a href="#/agents" class="text-sm text-primary-container hover:underline">View all agents</a></div>' +
+      '<div class="overflow-x-auto"><table class="w-full">' +
+      "<thead><tr>" + ["Agent", "Status", "Calls", "Goal", "Contain", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
+  }
+
+  function goalSection(goals) {
+    const rows = (goals || []).map((g) => {
+      const color = g.completion_rate >= 80 ? "#006a61" : (g.completion_rate >= 50 ? "#b45309" : "#ba1a1a");
+      return '<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span>' + esc(g.name) + "</span>" +
+        '<span class="text-on-surface-variant">' + g.completion_rate + "% \u00b7 " + g.completed + "/" + g.total + "</span></div>" +
+        '<div style="height:6px;border-radius:9999px;background:#e5eeff"><div style="width:' + g.completion_rate +
+        '%;height:6px;border-radius:9999px;background:' + color + '"></div></div></div>';
+    }).join("") ||
+      '<div class="text-center py-6"><div class="text-sm font-medium">No goals configured</div>' +
+      '<p class="text-sm text-on-surface-variant mt-1">Add business goals to measure what your agents accomplish.</p></div>';
+    return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Business Goals</div>' + rows + "</div>";
+  }
+
+  function alertsSection(alerts) {
+    if (!alerts || !alerts.length) return "";
+    const items = alerts.map((a) => {
+      const sev = a.severity === "high";
+      return '<div class="flex items-start justify-between gap-4 py-3 border-b border-outline-variant/20 last:border-0">' +
+        '<div class="flex items-start gap-3"><span class="' + (sev ? "text-error" : "text-[#b45309]") + ' mt-0.5">' + V.icon("warning", 18) + "</span>" +
+        '<div><div class="text-sm font-medium">' + esc(a.title) + "</div>" +
+        '<div class="text-xs text-on-surface-variant mt-0.5">' + esc(a.detail) + "</div></div></div>" +
+        '<a href="' + esc(a.action.href) + '" class="inline-flex items-center gap-1 border border-outline-variant/60 px-2.5 py-1 rounded-lg text-xs hover:bg-surface-container shrink-0">' + esc(a.action.label) + "</a></div>";
+    }).join("");
+    return '<div class="' + C.card + ' mb-6 p-5"><div class="flex items-center gap-2 font-medium mb-2">' +
+      V.icon("warning_amber", 18) + " Needs Attention</div>" + items + "</div>";
+  }
+
   function costSection(cost) {
-    if (!cost) return "";
     const cpm = cost.avg_cost_per_minute;
     const sc = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[cost.status];
     const label = cost.status === "over" ? "Above target" : (cost.status === "warn" ? "Near limit" : (cost.status === "na" ? "No data" : "On target"));
