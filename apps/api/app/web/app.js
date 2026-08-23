@@ -1346,60 +1346,174 @@
 /* ---- Calls (list + detail) ---------------------------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, pageHeader, app, toast, fmtDur, fmtDate } = V;
+  const { api, esc, C, views, layout, app, toast, fmtDur, fmtDate, icon } = V;
 
-  views.calls = async function (params) {
-    if (params && params[0]) return callDetail(params[0]);
-    app().innerHTML = layout("calls", pageHeader("Calls") + '<div id="list" class="text-on-surface-variant">Loading…</div>');
-    const calls = await api("/v1/calls");
-    const rows = (calls || []).map((c) =>
-      "<tr><td class='" + C.td + "'>" + fmtDate(c.created_at) + "</td>" +
-      "<td class='" + C.td + "'>" + esc(c.direction) + "</td><td class='" + C.td + "'>" + esc(c.status) + "</td>" +
-      "<td class='" + C.td + "'>" + esc(c.outcome || "-") + "</td><td class='" + C.td + "'>" + esc(c.language || "-") + "</td>" +
-      "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td><td class='" + C.td + "'>" + (c.cost_estimate != null ? c.cost_estimate : "-") + "</td>" +
-      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/calls/" + esc(c.id) + "'>view</a></td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='8'>No calls yet.</td></tr>";
-    document.getElementById("list").innerHTML =
-      '<div class="' + C.card + '"><table class="w-full"><thead><tr>' +
-      ["Created", "Direction", "Status", "Outcome", "Lang", "Duration", "Cost", ""].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+  // Human-readable event labels for the timeline.
+  const EVT_LABEL = {
+    "call.started": "Call started", "call.connected": "Call connected",
+    "call.ended": "Call ended", "call.disclosure_played": "AI disclosure played",
+    "tts.started": "Agent started speaking", "tts.first_audio": "First audio delivered",
+    "tts.completed": "Agent finished speaking", "stt.started": "Caller started speaking",
+    "stt.completed": "Caller turn transcribed", "llm.started": "AI model thinking",
+    "llm.completed": "AI model responded", "intent.detected": "Intent classified",
+    "memory.record": "Memory recorded", "goal.result": "Goal result",
+    "human.transfer_requested": "Transfer requested", "recording.ready": "Recording ready",
+    "call.transcript.ready": "Transcript ready",
+  };
+  const EVT_GROUP = {
+    "call.": "call", "tts.": "tts", "stt.": "stt", "llm.": "llm",
+    "intent.": "routing", "memory.": "memory", "goal.": "goal",
+    "human.": "transfer", "recording.": "storage",
+  };
+  const EVT_DOT = {
+    call: "#4f46e5", tts: "#006a61", stt: "#3130c0",
+    llm: "#b45309", routing: "#006a61", memory: "#c7c4d8",
+    goal: "#006a61", transfer: "#ba1a1a", storage: "#c7c4d8",
   };
 
+  function evtLabel(type) { return EVT_LABEL[type] || type; }
+  function evtDot(type) {
+    for (const [prefix, group] of Object.entries(EVT_GROUP)) {
+      if (type.startsWith(prefix)) return EVT_DOT[group] || "#c7c4d8";
+    }
+    return "#c7c4d8";
+  }
+
+  function outcomeChip(outcome, status) {
+    const o = (outcome || status || "").toLowerCase();
+    let cls = "bg-surface-container text-on-surface-variant";
+    let label = outcome || status || "—";
+    if (o === "handled" || o === "completed") { cls = "bg-secondary-container/50 text-secondary"; label = "Completed"; }
+    else if (o.includes("transfer")) { cls = "bg-[#b45309]/10 text-[#b45309]"; label = "Human transfer"; }
+    else if (o === "failed" || o === "error") { cls = "bg-error/10 text-error"; label = "Failed"; }
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ' + cls + '">' + esc(label) + "</span>";
+  }
+  function statusDot(status) {
+    const s = (status || "").toLowerCase();
+    const color = s === "completed" ? "#006a61" : (s === "failed" ? "#ba1a1a" : (s === "in_progress" ? "#4f46e5" : "#c7c4d8"));
+    return '<span style="width:8px;height:8px;border-radius:9999px;background:' + color + ';display:inline-block;margin-right:6px"></span>';
+  }
+
+  // ---- Calls list -----------------------------------------------------------
+  views.calls = async function (params) {
+    if (params && params[0]) return callDetail(params[0]);
+    const header =
+      '<div class="flex items-start justify-between mb-6"><div>' +
+      '<h1 class="' + C.h1 + '">Calls</h1>' +
+      '<p class="text-on-surface-variant mt-1 text-sm">Review call history, transcripts, and outcome details.</p></div></div>';
+    app().innerHTML = layout("calls", header + '<div id="list" class="text-on-surface-variant">Loading...</div>');
+    let calls = [];
+    try { calls = await api("/v1/calls"); } catch (e) {}
+
+    if (!calls || !calls.length) {
+      document.getElementById("list").innerHTML =
+        '<div class="' + C.card + ' text-center py-16">' +
+        '<div class="text-primary-container mb-3">' + icon("call", 40) + "</div>" +
+        '<div class="text-lg font-medium">No calls yet</div>' +
+        '<p class="text-sm text-on-surface-variant mt-1">Your call history will appear here once agents start handling calls.</p></div>';
+      return;
+    }
+
+    const th = (t, extra) => '<th class="px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-on-surface-variant ' + (extra || "text-left") + '">' + t + "</th>";
+    const rows = calls.map((c) =>
+      '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/30 transition-colors last:border-0 cursor-pointer" onclick="location.hash=\'#/calls/' + esc(c.id) + '\'">' +
+      '<td class="px-4 py-3"><div class="font-medium text-sm">' + esc(c.from_number || "Unknown") + "</div>" +
+      '<div class="text-xs text-on-surface-variant">' + fmtDate(c.created_at) + "</div></td>" +
+      '<td class="px-4 py-3">' + outcomeChip(c.outcome, c.status) + "</td>" +
+      '<td class="px-4 py-3 text-sm">' + (c.language ? '<span class="text-xs px-2 py-0.5 rounded-full bg-surface-container">' + esc(c.language) + "</span>" : "—") + "</td>" +
+      '<td class="px-4 py-3 text-sm">' + fmtDur(c.duration_ms) + "</td>" +
+      '<td class="px-4 py-3 text-sm">' + (c.cost_estimate != null ? "INR " + c.cost_estimate : "—") + "</td>" +
+      '<td class="px-4 py-3 text-right"><a href="#/calls/' + esc(c.id) + '" class="' + C.ghost + ' text-xs px-3 py-1.5">View</a></td></tr>'
+    ).join("");
+
+    document.getElementById("list").innerHTML =
+      '<div class="' + C.card + ' p-0 overflow-hidden">' +
+      '<div class="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between">' +
+      '<div class="font-medium">All calls</div>' +
+      '<div class="text-sm text-on-surface-variant">' + calls.length + " shown</div></div>" +
+      '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-surface-container/30"><tr>' +
+      [["Caller / Time"], ["Outcome"], ["Language"], ["Duration"], ["Cost"], ["", "text-right"]].map(([h, x]) => th(h, x)).join("") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div>" +
+      '<div class="px-4 py-3 border-t border-outline-variant/20 text-xs text-on-surface-variant">' + calls.length + " calls</div></div>";
+  };
+
+  // ---- Call detail ----------------------------------------------------------
   async function callDetail(id) {
     app().innerHTML = layout("calls",
-      '<a href="#/calls" class="text-sm text-primary-container hover:underline">← All calls</a>' +
-      '<div id="d" class="mt-3 text-on-surface-variant">Loading…</div>');
+      '<a href="#/calls" class="inline-flex items-center gap-1 text-sm text-on-surface-variant hover:text-on-surface mb-4">' + icon("arrow_back", 16) + "All Calls</a>" +
+      '<div id="d" class="text-on-surface-variant">Loading...</div>');
     let call, events = [], tr = null;
     try { call = await api("/v1/calls/" + id); } catch (e) { toast(e.message, "error"); return; }
     try { events = await api("/v1/calls/" + id + "/events"); } catch (e) {}
     try { tr = await api("/v1/calls/" + id + "/transcript"); } catch (e) {}
 
-    const evRows = (events || []).map((e) =>
-      "<tr><td class='" + C.td + "'>" + fmtDate(e.created_at) + "</td><td class='" + C.td + "'>" + esc(e.event_type) + "</td>" +
-      "<td class='" + C.td + "'>" + (e.latency_ms != null ? e.latency_ms + " ms" : "-") + "</td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='3'>No events.</td></tr>";
+    // ---- Header ---
+    const header =
+      '<div class="flex items-start justify-between gap-4 p-5 bg-surface-container-lowest rounded-xl border border-outline-variant/40 mb-6">' +
+      '<div><div class="flex items-center gap-2 mb-1">' +
+      '<span class="font-semibold text-lg">' + esc(call.from_number || "Unknown caller") + "</span>" +
+      outcomeChip(call.outcome, call.status) + "</div>" +
+      '<div class="text-sm text-on-surface-variant">' + fmtDate(call.created_at) + (call.language ? " · " + call.language : "") + (call.agent_id ? " · agent " + esc(call.agent_id.slice(0, 8)) : "") + "</div></div>" +
+      '<div class="flex gap-2 shrink-0">' +
+      (call.status !== "completed" ? '<a href="#/calls" onclick="event.preventDefault();fetch(\'/v1/calls/' + esc(id) + '/terminate\',{method:\'POST\',headers:{Authorization:\'Bearer \'+localStorage.getItem(\'vo_token\')}}).then(()=>location.reload())" class="' + C.ghost + ' text-xs">Terminate</a>' : "") +
+      "</div></div>";
 
-    let segHtml = "<div class='text-sm text-on-surface-variant'>No transcript.</div>";
+    // ---- KPI strip ---
+    const kpis =
+      '<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">' +
+      kpi("Status", statusDot(call.status) + esc(call.status)) +
+      kpi("Duration", fmtDur(call.duration_ms)) +
+      kpi("Cost", call.cost_estimate != null ? "INR " + call.cost_estimate : "—") +
+      kpi("Disclosure", call.disclosure_played ? '<span class="text-secondary">Played</span>' : '<span class="text-on-surface-variant">Not played</span>') +
+      "</div>";
+
+    // ---- Transcript ---
+    let segHtml = '<div class="text-center py-8 text-on-surface-variant">' + icon("transcribe", 28) + '<div class="text-sm mt-2">No transcript yet</div></div>';
     if (tr && tr.segments_json) {
       try {
         const segs = JSON.parse(tr.segments_json);
-        segHtml = segs.map((s) =>
-          "<div class='mb-2'><span class='" + C.pill + "'>" + esc(s.speaker) + " · " + esc(s.language || "") + "</span> " + esc(s.text) + "</div>"
-        ).join("") || segHtml;
-      } catch (e) {}
+        if (segs.length) {
+          segHtml = segs.map((s) => {
+            const isAgent = (s.speaker || "").toLowerCase().includes("agent");
+            return '<div class="flex gap-3 mb-4 ' + (isAgent ? "flex-row-reverse" : "") + '">' +
+              '<div class="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold ' +
+              (isAgent ? "bg-primary-container/10 text-primary-container" : "bg-surface-container text-on-surface-variant") + '">' +
+              (isAgent ? "A" : "C") + "</div>" +
+              '<div class="max-w-[80%]"><div class="rounded-xl px-3 py-2 text-sm ' +
+              (isAgent ? "bg-primary-container/8 border border-primary-container/20" : "bg-surface-container border border-outline-variant/30") + '">' +
+              esc(s.text) + "</div>" +
+              '<div class="text-xs text-on-surface-variant mt-1 ' + (isAgent ? "text-right" : "") + '">' +
+              esc(s.speaker) + (s.language ? " · " + esc(s.language) : "") + "</div></div></div>";
+          }).join("");
+        }
+      } catch (_) {}
     }
 
-    document.getElementById("d").innerHTML =
-      '<h1 class="' + C.h1 + ' mb-4">Call ' + esc(id.slice(0, 8)) + "</h1>" +
-      '<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">' +
-      V.metric("Status", call.status) + V.metric("Outcome", call.outcome || "-") +
-      V.metric("Duration", fmtDur(call.duration_ms)) + V.metric("Cost (INR)", call.cost_estimate != null ? call.cost_estimate : "-") +
-      "</div>" +
-      '<div class="grid md:grid-cols-2 gap-4">' +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Transcript</div>' + segHtml + "</div>" +
-      '<div class="' + C.card + '"><div class="font-medium mb-3">Timeline</div>' +
-      '<table class="w-full"><thead><tr>' + ["Time", "Event", "Latency"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + evRows + "</tbody></table></div></div>";
+    // ---- Timeline ---
+    const evRows = (events || []).map((e) => {
+      const dot = evtDot(e.event_type);
+      return '<div class="flex items-start gap-3 py-2.5 border-b border-outline-variant/15 last:border-0">' +
+        '<div class="flex items-center gap-2 w-36 shrink-0">' +
+        '<span style="width:8px;height:8px;border-radius:9999px;background:' + dot + ';shrink-0"></span>' +
+        '<span class="text-xs text-on-surface-variant truncate">' + fmtDate(e.created_at).slice(11) + "</span></div>" +
+        '<div class="flex-1 text-sm">' + esc(evtLabel(e.event_type)) + "</div>" +
+        '<div class="text-xs text-on-surface-variant w-16 text-right shrink-0">' + (e.latency_ms != null ? e.latency_ms + " ms" : "") + "</div></div>";
+    }).join("") || '<div class="text-center py-6 text-sm text-on-surface-variant">No events recorded.</div>';
+
+    document.getElementById("d").innerHTML = header + kpis +
+      '<div class="grid lg:grid-cols-2 gap-6">' +
+      '<div class="' + C.card + ' p-5"><div class="font-medium mb-4">Transcript</div>' +
+      '<div class="space-y-1 max-h-[480px] overflow-y-auto">' + segHtml + "</div></div>" +
+      '<div class="' + C.card + ' p-5"><div class="flex items-center justify-between mb-4">' +
+      '<div class="font-medium">Timeline</div>' +
+      '<div class="text-xs text-on-surface-variant">' + (events ? events.length : 0) + " events</div></div>" +
+      '<div class="max-h-[480px] overflow-y-auto">' + evRows + "</div></div></div>";
+  }
+
+  function kpi(label, valueHtml) {
+    return '<div class="' + C.card + ' p-4">' +
+      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-1">' + esc(label) + "</div>" +
+      '<div class="text-lg font-semibold">' + valueHtml + "</div></div>";
   }
 })();
 
