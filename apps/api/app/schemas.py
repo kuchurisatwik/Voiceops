@@ -179,6 +179,17 @@ class ToolCreate(BaseModel):
     config: dict | None = None
 
 
+class ToolUpdate(BaseModel):
+    """Partial update: toggle enabled, change description/config/cost/timeout."""
+
+    description: str | None = None
+    enabled: bool | None = None
+    high_risk: bool | None = None
+    timeout_ms: int | None = Field(default=None, ge=1, le=60000)
+    cost_inr: float | None = Field(default=None, ge=0)
+    config: dict | None = None
+
+
 class ToolOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

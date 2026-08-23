@@ -110,3 +110,33 @@ def test_internal_execute_rejects_bad_signature(client):
                        content=b'{"organization_id":"x","tool_name":"y"}',
                        headers={"X-Signature": "deadbeef", "X-Timestamp": str(int(_time.time()))})
     assert resp.status_code == 400
+
+
+def test_patch_tool_toggles_enabled(client):
+    a = signup(client, "tools-patch@clinic.example.com", "Tools Patch")
+    hdr = auth_header(a["access_token"])
+    tid = client.post("/v1/tools", json=_CAL, headers=hdr).json()["id"]
+    assert client.patch("/v1/tools/" + tid, json={"enabled": False}, headers=hdr).json()["enabled"] is False
+    assert client.patch("/v1/tools/" + tid, json={"enabled": True}, headers=hdr).json()["enabled"] is True
+
+
+def test_tool_health_returns_stats(client):
+    a = signup(client, "tools-health@clinic.example.com", "Tools Health")
+    hdr = auth_header(a["access_token"])
+    tid = client.post("/v1/tools", json=_CAL, headers=hdr).json()["id"]
+    # Before any executions.
+    h = client.get("/v1/tools/" + tid + "/health", headers=hdr).json()
+    assert h["total_executions"] == 0
+    assert h["success_rate"] is None
+
+
+def test_tool_executions_log(client):
+    a = signup(client, "tools-log@clinic.example.com", "Tools Log")
+    hdr = auth_header(a["access_token"])
+    tid = client.post("/v1/tools", json=_CAL, headers=hdr).json()["id"]
+    # Run a test so there is one execution.
+    client.post(f"/v1/tools/{tid}/test",
+                json={"arguments": {"date": "2026-09-05", "slot": "11:30"}}, headers=hdr)
+    execs = client.get("/v1/tools/" + tid + "/executions", headers=hdr).json()
+    assert len(execs) >= 1
+    assert execs[0]["status"] in ("succeeded", "failed")

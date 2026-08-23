@@ -1658,48 +1658,63 @@
 /* ---- Tools --------------------------------------------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, app, toast, bind, icon } = V;
+  const { api, esc, C, views, layout, app, toast, bind, icon, fmtDate } = V;
 
   const KIND_META = {
     calendar: { icon: "calendar_month", color: "#4f46e5", label: "Calendar", desc: "Book appointments and manage scheduling" },
     human_transfer: { icon: "support_agent", color: "#006a61", label: "Human Transfer", desc: "Transfer calls to a human agent when needed" },
-    webhook: { icon: "webhook", color: "#3130c0", label: "Webhook", desc: "Call an external API with custom payload" },
+    webhook: { icon: "webhook", color: "#3130c0", label: "Webhook", desc: "Call an external API with a custom payload" },
   };
 
   function kindPill(kind) {
     const m = KIND_META[kind] || { icon: "build", color: "#777587", label: kind };
     return '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium" style="background:' + m.color + '18;color:' + m.color + '">' +
-      '<span class="material-symbols-outlined" style="font-size:12px">' + m.icon + "</span>" + esc(m.label) + "</span>";
+      '<span class="material-symbols-outlined" style="font-size:12px">' + m.icon + '</span>' + esc(m.label) + '</span>';
   }
-  function statusDot(enabled) {
-    return '<span class="inline-flex items-center gap-1.5 text-sm ' + (enabled ? "text-secondary" : "text-on-surface-variant") + '">' +
-      '<span style="width:7px;height:7px;border-radius:9999px;background:' + (enabled ? "#006a61" : "#c7c4d8") + '"></span>' +
-      (enabled ? "Active" : "Disabled") + "</span>";
+  function statusToggle(t) {
+    const on = t.enabled;
+    return '<button class="tool-toggle inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs border transition cursor-pointer ' +
+      (on ? 'border-secondary/40 text-secondary bg-secondary-container/20' : 'border-outline-variant/40 text-on-surface-variant') +
+      '" data-id="' + esc(t.id) + '" data-enabled="' + (on ? '1' : '0') + '">' +
+      '<span style="width:7px;height:7px;border-radius:9999px;background:' + (on ? '#006a61' : '#c7c4d8') + '"></span>' +
+      (on ? 'Active' : 'Disabled') + '</button>';
   }
+  function healthBadge(rate) {
+    if (rate == null) return '<span class="text-xs text-on-surface-variant">No data</span>';
+    const cls = rate >= 90 ? 'text-secondary' : (rate >= 70 ? 'text-[#b45309]' : 'text-error');
+    return '<span class="text-xs font-medium ' + cls + '">' + rate + '% success</span>';
+  }
+
+  let _tools = [];
 
   views.tools = async function () {
     const header =
       '<div class="flex items-start justify-between mb-6"><div>' +
       '<h1 class="' + C.h1 + '">Tools</h1>' +
       '<p class="text-on-surface-variant mt-1 text-sm">Connect your agents to calendars, CRMs, and external services.</p></div>' +
-      '<button id="new" class="' + C.btn + '"> New Tool</button></div>';
+      '<button id="new" class="' + C.btn + '">' + icon("add", 18) + ' New Tool</button></div>';
     app().innerHTML = layout("tools", header + '<div id="list" class="text-on-surface-variant">Loading...</div>');
-    bind("new", "click", showCreate);
+    bind("new", "click", () => showCreate());
     await refresh();
   };
 
   async function refresh() {
-    let tools = [];
-    try { tools = await api("/v1/tools"); } catch (e) {}
+    try { _tools = await api("/v1/tools"); } catch (e) { _tools = []; }
 
-    if (!tools || !tools.length) {
+    // Fetch health for each tool in parallel.
+    const healths = {};
+    await Promise.all((_tools || []).map(async (t) => {
+      try { healths[t.id] = await api("/v1/tools/" + t.id + "/health"); } catch (_) {}
+    }));
+
+    if (!_tools || !_tools.length) {
       document.getElementById("list").innerHTML =
         '<div class="mb-6"><div class="text-sm font-medium mb-3 text-on-surface-variant uppercase tracking-wide">Available integrations</div>' +
         '<div class="grid md:grid-cols-3 gap-4">' + Object.entries(KIND_META).map(([k, m]) =>
           '<div class="' + C.card + ' hover:border-primary-container/40 transition cursor-pointer tpl-add" data-kind="' + k + '">' +
-          '<div class="flex items-center gap-3 mb-2"><span class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:' + m.color + '18"><span class="material-symbols-outlined text-sm" style="color:' + m.color + ';font-size:20px">' + m.icon + "</span></span>" +
-          '<div class="font-medium">' + esc(m.label) + "</div></div>" +
-          '<p class="text-xs text-on-surface-variant">' + esc(m.desc) + "</p>" +
+          '<div class="flex items-center gap-3 mb-2"><span class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:' + m.color + '18"><span class="material-symbols-outlined" style="color:' + m.color + ';font-size:20px">' + m.icon + '</span></span>' +
+          '<div class="font-medium">' + esc(m.label) + '</div></div>' +
+          '<p class="text-xs text-on-surface-variant">' + esc(m.desc) + '</p>' +
           '<button class="' + C.btn + ' w-full justify-center mt-3 text-xs">Add</button></div>'
         ).join("") + "</div>" +
         '<div class="' + C.card + ' text-center py-12 mt-4">' + icon("build", 36) +
@@ -1710,83 +1725,209 @@
     }
 
     const th = (t, extra) => '<th class="px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-on-surface-variant ' + (extra || "text-left") + '">' + t + "</th>";
-    const rows = tools.map((t) => {
+    const rows = (_tools || []).map((t) => {
       const m = KIND_META[t.kind] || { icon: "build", color: "#777587" };
+      const h = healths[t.id] || {};
       return '<tr class="border-b border-outline-variant/20 hover:bg-surface-container/30 transition-colors last:border-0">' +
         '<td class="px-4 py-3"><div class="flex items-center gap-3">' +
         '<span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:' + m.color + '18">' +
-        '<span class="material-symbols-outlined" style="color:' + m.color + ';font-size:18px">' + m.icon + "</span></span>" +
-        '<div><div class="font-medium text-sm">' + esc(t.name.replace(/_/g, " ")) + "</div>" +
-        (t.description ? '<div class="text-xs text-on-surface-variant">' + esc(t.description) + "</div>" : "") + "</div></div></td>" +
-        '<td class="px-4 py-3">' + kindPill(t.kind) + "</td>" +
-        '<td class="px-4 py-3">' + statusDot(t.enabled) + "</td>" +
-        '<td class="px-4 py-3 text-sm">' + (t.cost_inr > 0 ? "INR " + t.cost_inr + " / call" : "Free") + "</td>" +
-        '<td class="px-4 py-3 text-right"><button class="' + C.ghost + ' text-xs px-3 py-1.5 tool_test mr-2" data-id="' + esc(t.id) + '">Test</button></td></tr>';
+        '<span class="material-symbols-outlined" style="color:' + m.color + ';font-size:18px">' + m.icon + '</span></span>' +
+        '<div><div class="font-medium text-sm">' + esc(t.name.replace(/_/g, " ")) + '</div>' +
+        (t.description ? '<div class="text-xs text-on-surface-variant">' + esc(t.description) + '</div>' : '') + '</div></div></td>' +
+        '<td class="px-4 py-3">' + kindPill(t.kind) + '</td>' +
+        '<td class="px-4 py-3">' + statusToggle(t) + '</td>' +
+        '<td class="px-4 py-3">' + healthBadge(h.success_rate) +
+        (h.total_executions ? '<div class="text-xs text-on-surface-variant">' + h.total_executions + ' runs · ' + (h.avg_latency_ms ? h.avg_latency_ms + 'ms avg' : '') + '</div>' : '') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + (t.cost_inr > 0 ? 'INR ' + t.cost_inr + ' / call' : 'Free') + '</td>' +
+        '<td class="px-4 py-3 text-right flex gap-1 justify-end">' +
+        '<button class="' + C.ghost + ' text-xs px-2.5 py-1.5 tool_logs" data-id="' + esc(t.id) + '" data-name="' + esc(t.name) + '">Logs</button>' +
+        '<button class="' + C.ghost + ' text-xs px-2.5 py-1.5 tool_edit" data-id="' + esc(t.id) + '">Edit</button>' +
+        '<button class="' + C.ghost + ' text-xs px-2.5 py-1.5 tool_test" data-id="' + esc(t.id) + '">Test</button>' +
+        '</td></tr>';
     }).join("");
 
     document.getElementById("list").innerHTML =
       '<div class="' + C.card + ' p-0 overflow-hidden">' +
       '<div class="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between">' +
       '<div class="font-medium">Configured tools</div>' +
-      '<div class="text-sm text-on-surface-variant">' + tools.length + " tool" + (tools.length === 1 ? "" : "s") + "</div></div>" +
+      '<div class="text-sm text-on-surface-variant">' + _tools.length + ' tool' + (_tools.length === 1 ? '' : 's') + '</div></div>' +
       '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-surface-container/30"><tr>' +
-      [["Tool"], ["Type"], ["Status"], ["Cost"], ["", "text-right"]].map(([h, x]) => th(h, x)).join("") +
+      [["Tool"], ["Type"], ["Status"], ["Health"], ["Cost"], ["", "text-right"]].map(([h, x]) => th(h, x)).join("") +
       "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
 
+    document.querySelectorAll(".tool-toggle").forEach((b) => b.addEventListener("click", async () => {
+      const nowOn = b.dataset.enabled === "1";
+      try {
+        await api("/v1/tools/" + b.dataset.id, { method: "PATCH", body: { enabled: !nowOn } });
+        await refresh();
+      } catch (e) { toast(e.message, "error"); }
+    }));
     document.querySelectorAll(".tool_test").forEach((b) => b.addEventListener("click", async () => {
-      b.textContent = "Testing..."; b.disabled = true;
+      b.textContent = "..."; b.disabled = true;
       try {
         const r = await api("/v1/tools/" + b.dataset.id + "/test", { method: "POST", body: { arguments: {} } });
-        const ok = r.status === "succeeded";
-        toast((ok ? "✓ " : "✕ ") + "Test " + r.status + (r.error ? ": " + r.error : ""), ok ? "" : "error");
+        toast((r.status === "succeeded" ? "✓ " : "✕ ") + "Test " + r.status + (r.error ? ": " + r.error : ""), r.status === "succeeded" ? "" : "error");
       } catch (e) { toast(e.message, "error"); }
       finally { b.textContent = "Test"; b.disabled = false; }
     }));
+    document.querySelectorAll(".tool_logs").forEach((b) => b.addEventListener("click", () => showLogs(b.dataset.id, b.dataset.name)));
+    document.querySelectorAll(".tool_edit").forEach((b) => b.addEventListener("click", () => {
+      const t = (_tools || []).find((x) => x.id === b.dataset.id);
+      if (t) showEdit(t);
+    }));
   }
 
+  // ---- Webhook URL + config ------------------------------------------------
+  function webhookConfigFields(kind, existing) {
+    if (kind !== "webhook") return "";
+    const url = existing ? JSON.parse(existing || "{}").url || "" : "";
+    const map = existing ? JSON.parse(existing || "{}").response_map || "" : "";
+    return '<div class="mt-4 pt-4 border-t border-outline-variant/30">' +
+      '<div class="text-sm font-medium mb-3">Webhook Configuration</div>' +
+      '<label class="' + C.label + '">Endpoint URL</label>' +
+      '<input id="t_url" class="' + C.input + ' mb-3" placeholder="https://api.example.com/book" value="' + esc(url) + '"/>' +
+      '<label class="' + C.label + '">Response field to read (optional)</label>' +
+      '<input id="t_rmap" class="' + C.input + '" placeholder="e.g. booking_id or data.id" value="' + esc(map) + '"/>' +
+      '<p class="text-xs text-on-surface-variant mt-1">The agent will say the value of this field back to the caller after the call completes.</p></div>';
+  }
+
+  // ---- Schema builder (required fields) ------------------------------------
+  function schemaBuilder(existing) {
+    const fields = (existing && existing.required) ? existing.required : [];
+    const rows = fields.map((f, i) =>
+      '<div class="flex items-center gap-2 mb-2 schema-row">' +
+      '<input class="' + C.input + ' flex-1 schema-field" value="' + esc(f) + '" placeholder="field name"/>' +
+      '<button class="schema-del ' + C.ghost + ' px-2 py-1.5 text-xs text-error hover:border-error/40 hover:text-error">Remove</button></div>'
+    ).join("");
+    return '<div class="mt-4 pt-4 border-t border-outline-variant/30">' +
+      '<div class="text-sm font-medium mb-2">Required information to collect</div>' +
+      '<p class="text-xs text-on-surface-variant mb-3">The agent will ask the caller for these fields before completing the goal.</p>' +
+      '<div id="schema-rows">' + rows + '</div>' +
+      '<button id="schema-add" class="' + C.ghost + ' text-xs mt-1">' + icon("add", 14) + ' Add field</button></div>';
+  }
+  function bindSchemaBuilder() {
+    document.querySelectorAll(".schema-del").forEach((b) => b.addEventListener("click", () => b.closest(".schema-row").remove()));
+    const addBtn = document.getElementById("schema-add");
+    if (addBtn) addBtn.addEventListener("click", () => {
+      const row = document.createElement("div");
+      row.className = "flex items-center gap-2 mb-2 schema-row";
+      row.innerHTML = '<input class="' + C.input + ' flex-1 schema-field" placeholder="field name"/>' +
+        '<button class="schema-del ' + C.ghost + ' px-2 py-1.5 text-xs text-error hover:border-error/40 hover:text-error">Remove</button>';
+      row.querySelector(".schema-del").addEventListener("click", () => row.remove());
+      document.getElementById("schema-rows").appendChild(row);
+    });
+  }
+  function readSchema() {
+    const fields = [...document.querySelectorAll(".schema-field")].map((i) => i.value.trim()).filter(Boolean);
+    return fields.length ? { required: fields } : null;
+  }
+  function readConfig(kind) {
+    if (kind !== "webhook") return null;
+    const url = (document.getElementById("t_url") || {}).value;
+    const rmap = (document.getElementById("t_rmap") || {}).value;
+    const obj = {};
+    if (url) obj.url = url.trim();
+    if (rmap) obj.response_map = rmap.trim();
+    return Object.keys(obj).length ? obj : null;
+  }
+
+  // ---- Create modal --------------------------------------------------------
   function showCreate(presetKind) {
     const kindOpts = Object.entries(KIND_META).map(([k, m]) =>
       '<option value="' + k + '"' + (k === presetKind ? " selected" : "") + ">" + m.label + "</option>").join("");
-    const modal = document.createElement("div");
-    modal.id = "tool-modal";
-    modal.className = "fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-6 overflow-auto";
-    modal.innerHTML =
-      '<div class="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg mt-16 p-6">' +
-      '<div class="flex items-center justify-between mb-4"><h2 class="text-lg font-semibold">New Tool</h2>' +
-      '<button id="tm-close" class="text-on-surface-variant">' + icon("close", 20) + "</button></div>" +
+    const modal = openModal("New Tool",
       '<div class="space-y-4">' +
       '<div><label class="' + C.label + '">Tool name</label>' +
       '<input id="t_name" class="' + C.input + '" placeholder="e.g. book_appointment"/>' +
-      '<p class="text-xs text-on-surface-variant mt-1">Use lowercase with underscores. The agent will refer to this tool by name.</p></div>' +
-      '<div><label class="' + C.label + '">Type</label><select id="t_kind" class="' + C.input + '">' + kindOpts + "</select></div>" +
-      '<div><label class="' + C.label + '">Description (optional)</label>' +
-      '<input id="t_desc" class="' + C.input + '" placeholder="What does this tool do?"/></div>' +
+      '<p class="text-xs text-on-surface-variant mt-1">Use lowercase with underscores.</p></div>' +
       '<div class="grid grid-cols-2 gap-3">' +
-      '<div><label class="' + C.label + '">Cost per call (INR)</label>' +
-      '<input id="t_cost" class="' + C.input + '" type="number" min="0" step="0.1" value="0"/></div>' +
-      '<div><label class="' + C.label + '">Timeout (ms)</label>' +
-      '<input id="t_timeout" class="' + C.input + '" type="number" min="100" value="300"/></div></div>' +
-      '</div><div class="mt-5 flex gap-2">' +
-      '<button id="t_save" class="' + C.btn + '">Create tool</button>' +
-      '<button id="t_cancel" class="' + C.ghost + '">Cancel</button></div></div>';
-    document.body.appendChild(modal);
-    modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
-    document.getElementById("tm-close").addEventListener("click", () => modal.remove());
-    document.getElementById("t_cancel").addEventListener("click", () => modal.remove());
-    document.getElementById("t_save").addEventListener("click", async () => {
+      '<div><label class="' + C.label + '">Type</label><select id="t_kind" class="' + C.input + '">' + kindOpts + "</select></div>" +
+      '<div><label class="' + C.label + '">Cost / call (INR)</label><input id="t_cost" class="' + C.input + '" type="number" min="0" step="0.1" value="0"/></div></div>' +
+      '<div><label class="' + C.label + '">Description (optional)</label><input id="t_desc" class="' + C.input + '" placeholder="What does this tool do?"/></div>' +
+      '<div id="t_wh">' + webhookConfigFields(presetKind, null) + '</div>' +
+      '<div id="t_schema">' + schemaBuilder(null) + '</div>' +
+      '</div>');
+    document.getElementById("t_kind").addEventListener("change", () => {
+      document.getElementById("t_wh").innerHTML = webhookConfigFields(document.getElementById("t_kind").value, null);
+    });
+    bindSchemaBuilder();
+    modal.querySelector("#m_save").addEventListener("click", async () => {
       const name = document.getElementById("t_name").value.trim();
       if (!name) return toast("Tool name required", "error");
+      const kind = document.getElementById("t_kind").value;
       try {
         await api("/v1/tools", { method: "POST", body: {
-          name, kind: document.getElementById("t_kind").value,
+          name, kind,
+          description: document.getElementById("t_desc").value.trim() || null,
+          cost_inr: parseFloat(document.getElementById("t_cost").value) || 0,
+          input_schema: readSchema(),
+          config: readConfig(kind),
+        } });
+        modal.remove(); toast("Tool created"); await refresh();
+      } catch (e) { toast(e.message, "error"); }
+    });
+  }
+
+  // ---- Edit modal ----------------------------------------------------------
+  function showEdit(t) {
+    const modal = openModal("Edit " + t.name,
+      '<div class="space-y-4">' +
+      '<div><label class="' + C.label + '">Description</label><input id="t_desc" class="' + C.input + '" value="' + esc(t.description || "") + '"/></div>' +
+      '<div class="grid grid-cols-2 gap-3">' +
+      '<div><label class="' + C.label + '">Cost / call (INR)</label><input id="t_cost" class="' + C.input + '" type="number" value="' + t.cost_inr + '"/></div>' +
+      '<div><label class="' + C.label + '">Timeout (ms)</label><input id="t_timeout" class="' + C.input + '" type="number" value="' + t.timeout_ms + '"/></div></div>' +
+      '<div id="t_wh">' + webhookConfigFields(t.kind, t.config_json) + '</div>' +
+      '<div id="t_schema">' + schemaBuilder(t.input_schema_json ? JSON.parse(t.input_schema_json) : null) + '</div>' +
+      '</div>');
+    bindSchemaBuilder();
+    modal.querySelector("#m_save").addEventListener("click", async () => {
+      try {
+        await api("/v1/tools/" + t.id, { method: "PATCH", body: {
           description: document.getElementById("t_desc").value.trim() || null,
           cost_inr: parseFloat(document.getElementById("t_cost").value) || 0,
           timeout_ms: parseInt(document.getElementById("t_timeout").value) || 300,
+          config: readConfig(t.kind),
         } });
-        modal.remove(); toast("Tool created");
-        await refresh();
+        modal.remove(); toast("Saved"); await refresh();
       } catch (e) { toast(e.message, "error"); }
     });
+  }
+
+  // ---- Logs modal ----------------------------------------------------------
+  async function showLogs(id, name) {
+    const modal = openModal("Execution Logs: " + (name || id), '<div id="log-body" class="text-sm">Loading...</div>');
+    try {
+      const execs = await api("/v1/tools/" + id + "/executions");
+      if (!execs.length) { document.getElementById("log-body").textContent = "No executions yet."; return; }
+      const th = (t) => '<th class="pb-2 pr-4 text-xs font-medium uppercase tracking-wide text-on-surface-variant text-left">' + t + "</th>";
+      const rows = execs.map((e) =>
+        '<tr class="border-b border-outline-variant/15 last:border-0">' +
+        '<td class="py-2 pr-4 text-xs text-on-surface-variant">' + fmtDate(e.created_at) + "</td>" +
+        '<td class="py-2 pr-4"><span class="' + (e.status === "succeeded" ? "text-secondary" : "text-error") + ' text-xs font-medium">' + e.status + "</span></td>" +
+        '<td class="py-2 pr-4 text-xs">' + (e.latency_ms ? e.latency_ms + " ms" : "--") + "</td>" +
+        '<td class="py-2 text-xs text-on-surface-variant">' + esc(e.error || "") + "</td></tr>"
+      ).join("");
+      document.getElementById("log-body").innerHTML =
+        '<table class="w-full"><thead><tr>' + ["Time", "Status", "Latency", "Error"].map(th).join("") + "</tr></thead><tbody>" + rows + "</tbody></table>";
+    } catch (e) { document.getElementById("log-body").textContent = e.message; }
+  }
+
+  // ---- Modal primitive -----------------------------------------------------
+  function openModal(title, bodyHtml) {
+    const el = document.createElement("div");
+    el.className = "fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-6 overflow-auto";
+    el.innerHTML =
+      '<div class="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg mt-12 p-6">' +
+      '<div class="flex items-center justify-between mb-4"><h2 class="text-lg font-semibold">' + esc(title) + '</h2>' +
+      '<button id="m_close" class="text-on-surface-variant">' + icon("close", 20) + "</button></div>" +
+      bodyHtml +
+      '<div class="mt-5 flex gap-2"><button id="m_save" class="' + C.btn + '">Save</button>' +
+      '<button id="m_cancel" class="' + C.ghost + '">Cancel</button></div></div>';
+    document.body.appendChild(el);
+    el.querySelector("#m_close").addEventListener("click", () => el.remove());
+    el.querySelector("#m_cancel").addEventListener("click", () => el.remove());
+    el.addEventListener("click", (e) => { if (e.target === el) el.remove(); });
+    return el;
   }
 })();
 
