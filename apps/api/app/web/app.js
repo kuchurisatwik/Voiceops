@@ -281,10 +281,10 @@
   }
 
   function kpiCard(label, valueHtml, kpi, unit, contextHtml) {
-    return '<div class="' + C.card + ' shadow-sm">' +
-      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant">' + esc(label) + "</div>" +
-      '<div class="text-3xl font-semibold mt-2">' + valueHtml + "</div>" +
-      '<div class="mt-1 flex items-center justify-between gap-2">' + trend(kpi, unit) +
+    return '<div class="bg-surface-container-lowest border border-outline-variant/40 rounded-xl p-5">' +
+      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-3">' + esc(label) + "</div>" +
+      '<div class="text-3xl font-bold text-on-surface">' + valueHtml + "</div>" +
+      '<div class="mt-2 flex items-center justify-between gap-2">' + trend(kpi, unit) +
       (contextHtml ? '<span class="text-xs text-on-surface-variant">' + contextHtml + "</span>" : "") +
       "</div></div>";
   }
@@ -295,12 +295,12 @@
     const v = k.value;
     const statusText = { below: "below target", warn: "near limit", over: "over target", na: "no data yet" }[k.status];
     const statusCls = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[k.status];
-    const mark = k.status === "below" ? "✓" : (k.status === "over" ? "✕" : "");
+    const dot = { below: "● ", warn: "~ ", over: "⚠ ", na: "" }[k.status];
     const value = v == null ? "--" : "₹" + v.toFixed(2);
-    return '<div class="' + C.card + ' shadow-sm">' +
-      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant">Avg Cost / Minute</div>' +
-      '<div class="text-3xl font-semibold mt-2">' + value + (v == null ? "" : '<span class="text-sm text-on-surface-variant"> / min</span>') + "</div>" +
-      '<div class="mt-1 text-xs ' + statusCls + '">Target ₹' + k.target.toFixed(2) + " " + mark + " " + statusText + "</div>" +
+    return '<div class="bg-surface-container-lowest border border-outline-variant/40 rounded-xl p-5">' +
+      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-3">Avg Cost / Minute</div>' +
+      '<div class="text-3xl font-bold text-on-surface">' + value + (v == null ? "" : '<span class="text-lg text-on-surface-variant"> / min</span>') + "</div>" +
+      '<div class="mt-2 text-xs ' + statusCls + '">' + dot + "Target ₹" + k.target.toFixed(2) + " " + statusText + "</div>" +
       "</div>";
   }
 
@@ -314,7 +314,7 @@
     const x = (i) => pad + (n === 1 ? (W - 2 * pad) / 2 : (i * (W - 2 * pad)) / (n - 1));
     const y = (val) => H - pad - (val / max) * (H - 2 * pad);
 
-    let svg = '<svg viewBox="0 0 ' + W + " " + H + '" class="w-full" style="height:240px">';
+    let svg = '<svg viewBox="0 0 ' + W + " " + H + '" class="w-full" style="height:180px">';
     // horizontal gridlines
     for (let g = 0; g <= 4; g++) {
       const gy = pad + (g * (H - 2 * pad)) / 4;
@@ -389,7 +389,7 @@
 
     const successCtx = d.success_rate != null ? d.success_rate + "% of calls" : "";
     const kpis =
-      '<div class="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-6">' +
+      '<div class="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">' +
       kpiCard("Calls Handled", k.calls_handled.value, k.calls_handled, null, "this period") +
       kpiCard("Goal Completion", pct(k.goal_completion_rate.value), k.goal_completion_rate, null, "business goals met") +
       kpiCard("AI Containment", pct(k.containment_rate.value), k.containment_rate, null, "no human needed") +
@@ -432,82 +432,27 @@
   function costSection(cost) {
     if (!cost) return "";
     const cpm = cost.avg_cost_per_minute;
-    const statusCls = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[cost.status];
-    const dot = cost.status === "over" ? "⚠ Above target" : (cost.status === "na" ? "No data yet" : "● Healthy");
+    const sc = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[cost.status];
+    const label = cost.status === "over" ? "Above target" : (cost.status === "warn" ? "Near limit" : (cost.status === "na" ? "No data" : "On target"));
     const barPct = cpm == null ? 0 : Math.min(100, Math.round((cpm / cost.hard_limit) * 100));
     const barColor = cost.status === "over" ? "#ba1a1a" : (cost.status === "warn" ? "#b45309" : "#006a61");
-    const row = (label, val) => '<div class="flex justify-between text-sm py-1"><span class="text-on-surface-variant">' + label +
-      '</span><span class="font-medium">' + val + "</span></div>";
-    return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Cost & Efficiency</div>' +
-      row("Total cost", "₹" + cost.total_inr) +
-      row("Average / min", cpm == null ? "--" : "₹" + cpm) +
-      row("Target / min", "₹" + cost.target.toFixed(2)) +
-      row("Cost / successful", cost.cost_per_successful_outcome == null ? "--" : "₹" + cost.cost_per_successful_outcome) +
-      '<div class="mt-4"><div class="flex justify-between text-xs text-on-surface-variant mb-1"><span>' +
-      (cpm == null ? "--" : "₹" + cpm) + " / ₹" + cost.target.toFixed(2) + " target</span>" +
-      '<span class="' + statusCls + '">' + dot + "</span></div>" +
-      '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + barPct +
-      '%;height:8px;border-radius:9999px;background:' + barColor + '"></div></div></div></div>';
+    const row = (lbl, val) =>
+      '<div class="flex justify-between items-center py-2 border-b border-outline-variant/20 last:border-0">' +
+      '<span class="text-sm text-on-surface-variant">' + lbl + "</span>" +
+      '<span class="text-sm font-medium">' + val + "</span></div>";
+    return '<div class="' + C.card + ' p-5 h-full"><div class="font-medium mb-4">Cost & Efficiency</div>' +
+      row("Total cost", cost.total_inr != null ? "INR " + cost.total_inr : "--") +
+      row("Average / min", cpm == null ? "--" : "INR " + cpm) +
+      row("Target / min", "INR " + cost.target.toFixed(2)) +
+      row("Cost / successful", cost.cost_per_successful_outcome == null ? "--" : "INR " + cost.cost_per_successful_outcome) +
+      '<div class="mt-4 pt-3 border-t border-outline-variant/20">' +
+      '<div class="flex justify-between text-xs text-on-surface-variant mb-1.5">' +
+      '<span>' + (cpm == null ? "--" : "INR " + cpm) + " / min</span>" +
+      '<span class="' + sc + '">' + label + "</span></div>" +
+      '<div style="height:6px;border-radius:9999px;background:#e5eeff"><div style="width:' + barPct + '%;height:6px;border-radius:9999px;background:' + barColor + '"></div></div>' +
+      '<div class="text-xs text-on-surface-variant mt-1">Budget: INR ' + cost.target.toFixed(2) + " / min target</div></div></div>";
   }
 
-  function alertsSection(alerts) {
-    if (!alerts || !alerts.length) return "";
-    const items = alerts.map((a) => {
-      const border = a.severity === "high" ? "border-error/50" : "border-[#b45309]/40";
-      const ic = a.severity === "high" ? "error" : "warning";
-      const icCls = a.severity === "high" ? "text-error" : "text-[#b45309]";
-      return '<div class="' + C.card + ' ' + border + ' flex items-start justify-between gap-4">' +
-        '<div class="flex items-start gap-3"><span class="' + icCls + '">' + V.icon(ic, 22) + "</span>" +
-        '<div><div class="font-medium">' + esc(a.title) + "</div>" +
-        '<div class="text-sm text-on-surface-variant mt-0.5">' + esc(a.detail) + "</div></div></div>" +
-        '<a href="' + esc(a.action.href) + '" class="' + C.ghost + ' shrink-0">' + esc(a.action.label) + "</a></div>";
-    }).join("");
-    return '<div class="mb-6"><div class="font-medium mb-3 flex items-center gap-2">' + V.icon("notifications_active", 20) +
-      "Needs Attention</div>" + '<div class="space-y-3">' + items + "</div></div>";
-  }
-
-  function agentStatusLabel(a) {
-    if (a.needs_attention) return '<span class="text-[#b45309]">⚠ Attention</span>';
-    if (!a.calls) return '<span class="text-on-surface-variant">○ Idle</span>';
-    return '<span class="text-secondary">● Healthy</span>';
-  }
-  function agentSection(agents) {
-    const shown = (agents || []).slice(0, 5);
-    const rows = shown.map((a) =>
-      "<tr" + (a.needs_attention ? " class='bg-error/5'" : "") + ">" +
-      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a></td>" +
-      "<td class='" + C.td + "'>" + agentStatusLabel(a) + "</td>" +
-      "<td class='" + C.td + "'>" + a.calls + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.goal_completion + "%" : "--") + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.containment + "%" : "--") + "</td>" +
-      "<td class='" + C.td + "'>" + (a.cost_per_min == null ? "--" : "₹" + a.cost_per_min) + "</td>" +
-      "<td class='" + C.td + "'>" + (a.calls ? a.health : "--") + "</td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No agents yet.</td></tr>";
-    return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
-      '<div class="font-medium">Agent Health</div>' +
-      '<a href="#/agents" class="text-sm text-primary-container hover:underline">View all agents</a></div>' +
-      '<div class="overflow-x-auto"><table class="w-full">' +
-      "<thead><tr>" + ["Agent", "Status", "Calls", "Goal", "Contain", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
-      "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
-  }
-
-  function goalSection(goals) {
-    const rows = (goals || []).map((g) => {
-      const color = g.completion_rate >= 80 ? "#006a61" : (g.completion_rate >= 50 ? "#b45309" : "#ba1a1a");
-      return '<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span>' + esc(g.name) + "</span>" +
-        '<span class="text-on-surface-variant">' + g.completion_rate + "% · " + g.completed + "/" + g.total + "</span></div>" +
-        '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + g.completion_rate +
-        '%;height:8px;border-radius:9999px;background:' + color + '"></div></div></div>';
-    }).join("") ||
-      '<div class="text-center py-6"><div class="text-sm font-medium">No goals configured</div>' +
-      '<p class="text-sm text-on-surface-variant mt-1">Add business goals to measure what your agents accomplish.</p></div>';
-    return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Business Goals</div>' + rows + "</div>";
-  }
-
-  const OUTCOME_ICON = {
-    "Completed": "✓", "Human Transfer": "↗", "Partial": "⚠", "Failed": "✕",
-    "Abandoned": "☎", "In Progress": "•",
-  };
   function recentSection(calls) {
     const rows = (calls || []).slice(0, 8).map((c) =>
       "<tr><td class='" + C.td + "'>" + esc(c.caller) + "</td>" +
