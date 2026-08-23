@@ -421,6 +421,22 @@ def _agent_metrics(calls: list[Call], goal_ids: set[str]) -> dict:
     return {**stats, "health": health, "needs_attention": needs}
 
 
+def _attention_reason(m: dict) -> str | None:
+    """A single concise reason an agent needs attention (for the list card)."""
+    if m["calls_handled"] == 0:
+        return None
+    cpm = m["avg_cost_per_minute"]
+    if cpm is not None and cpm > COST_HARD_LIMIT_INR:
+        return "Cost above target"
+    if m["goal_completion_rate"] < 60:
+        return "Goal completion dropped"
+    if m["containment_rate"] < 70:
+        return "Human transfers increased"
+    if m["health"] < HEALTH_ATTENTION:
+        return "Performance needs review"
+    return None
+
+
 def _agent_issues(agent_id: str, m: dict) -> list[dict]:
     issues = []
     if m["calls_handled"] == 0:
@@ -484,6 +500,7 @@ def agent_summaries(db: Session, org: str, range_key: str = "30d", now=None) -> 
             "cost_per_minute": m["avg_cost_per_minute"],
             "cost_per_successful_outcome": m["cost_per_successful_outcome"],
             "health_score": m["health"], "goals_count": goal_counts[a.id],
+            "attention_reason": _attention_reason(m) if status == "needs_attention" else None,
             "readiness": {"completed": readiness["completed"], "total": readiness["total"],
                           "ready": readiness["ready"]},
         })

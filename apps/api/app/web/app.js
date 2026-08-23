@@ -560,11 +560,13 @@
     _cache = data.agents || [];
 
     const s = data.summary;
-    const chips =
-      '<div class="flex flex-wrap gap-3 mb-5">' +
-      chip(s.active, "Active", "text-secondary") +
-      chip(s.draft + s.ready, "Draft / Ready", "text-on-surface-variant") +
-      chip(s.needs_attention, "Needs attention", "text-error") + "</div>";
+    const summaryLine =
+      '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mb-5">' +
+      '<span class="font-medium">' + s.total + " agent" + (s.total === 1 ? "" : "s") + "</span>" +
+      '<span class="text-on-surface-variant">·</span>' +
+      '<span class="text-secondary">● ' + s.active + " Active</span>" +
+      '<span class="text-on-surface-variant">○ ' + (s.draft + s.ready) + " Draft</span>" +
+      '<span class="text-[#b45309]">⚠ ' + s.needs_attention + " Needs attention</span></div>";
 
     const controls =
       '<div class="flex flex-wrap gap-2 mb-4">' +
@@ -580,7 +582,7 @@
       '<button id="vcards" class="view-btn px-3 py-1.5 text-sm bg-primary-container text-on-primary">Cards</button>' +
       '<button id="vtable" class="view-btn px-3 py-1.5 text-sm hover:bg-surface-container">Table</button></div></div>';
 
-    document.getElementById("ag").innerHTML = chips + controls + '<div id="agrid"></div>';
+    document.getElementById("ag").innerHTML = summaryLine + controls + '<div id="agrid"></div>';
     ["q", "fstatus", "sort"].forEach((id) => bind(id, "input", renderList));
     let view = "cards";
     bind("vcards", "click", () => { view = "cards"; toggleView(view); renderList(); });
@@ -593,11 +595,6 @@
     document.getElementById("vcards").className = "view-btn px-3 py-1.5 text-sm " + (view === "cards" ? "bg-primary-container text-on-primary" : "hover:bg-surface-container");
     document.getElementById("vtable").className = "view-btn px-3 py-1.5 text-sm " + (view === "table" ? "bg-primary-container text-on-primary" : "hover:bg-surface-container");
   }
-  function chip(n, label, cls) {
-    return '<div class="' + C.card + ' py-3 px-4 flex items-center gap-3"><span class="text-2xl font-semibold ' + cls + '">' + n + "</span>" +
-      '<span class="text-sm text-on-surface-variant">' + esc(label) + "</span></div>";
-  }
-
   function renderList() {
     const q = (document.getElementById("q").value || "").toLowerCase();
     const fs = document.getElementById("fstatus").value;
@@ -610,11 +607,13 @@
 
     const grid = document.getElementById("agrid");
     if (!list.length) {
-      grid.innerHTML = '<div class="' + C.card + ' text-center py-12">' +
-        '<div class="text-on-surface-variant mb-3">' + icon("smart_toy", 40) + "</div>" +
-        '<div class="font-medium">No agents' + (_cache.length ? " match your filters" : " yet") + "</div>" +
-        '<p class="text-sm text-on-surface-variant mt-1">' + (_cache.length ? "Try clearing search or filters." : "Create your first AI agent to start handling calls.") + "</p>" +
-        (_cache.length ? "" : '<button id="empty_new" class="' + C.btn + ' mt-4 mx-auto">' + icon("add", 18) + "New Agent</button>") + "</div>";
+      const filtered = _cache.length > 0;
+      grid.innerHTML = '<div class="' + C.card + ' text-center py-16 max-w-lg mx-auto">' +
+        '<div class="text-primary-container mb-3">' + icon("smart_toy", 44) + "</div>" +
+        '<div class="text-lg font-medium">' + (filtered ? "No agents match your filters" : "Create your first AI agent") + "</div>" +
+        '<p class="text-sm text-on-surface-variant mt-1 mb-5">' +
+        (filtered ? "Try clearing your search or status filter." : "Start with a template or build one from scratch.") + "</p>" +
+        (filtered ? "" : '<button id="empty_new" class="' + C.btn + ' mx-auto">' + icon("add", 18) + "Create Agent</button>") + "</div>";
       bind("empty_new", "click", newAgentModal);
       return;
     }
@@ -622,20 +621,56 @@
     grid.innerHTML = '<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">' + list.map(card).join("") + "</div>";
   }
 
-  function card(a) {
-    return '<a href="#/agents/' + esc(a.agent_id) + '" class="' + C.card + ' shadow-sm block hover:ring-1 hover:ring-primary-container/40 transition">' +
-      '<div class="flex items-start justify-between"><div class="font-medium text-base">' + esc(a.name) + "</div>" + statusBadge(a.status) + "</div>" +
-      '<p class="text-sm text-on-surface-variant mt-1 mb-3 line-clamp-2">' + esc(a.description || "No description yet") + "</p>" +
-      '<div class="grid grid-cols-2 gap-y-2 text-sm">' +
-      kv("Calls", a.calls) + kv("Goal completion", rate(a.goal_success_rate, a.calls)) +
-      kv("AI containment", rate(a.containment_rate, a.calls)) + kv("Cost/min", money(a.cost_per_minute)) +
-      "</div>" +
-      '<div class="mt-3 pt-3 border-t border-outline-variant/30 flex items-center justify-between">' +
-      healthPill(a.health_score, a.calls) +
-      '<span class="text-xs text-on-surface-variant">' + esc(langLine(a.languages)) + (a.phone_number ? " · " + esc(a.phone_number) : "") + "</span></div></a>";
+  const _open = (id) => "#/agents/" + esc(id);
+  const linkBtn = "text-sm font-medium text-primary-container hover:underline";
+
+  function stat(k, v) {
+    return '<div><div class="text-xs text-on-surface-variant">' + esc(k) + '</div>' +
+      '<div class="font-medium text-sm mt-0.5">' + esc(v) + "</div></div>";
   }
-  function kv(k, v) {
-    return '<div><div class="text-xs text-on-surface-variant">' + esc(k) + "</div><div class=\"font-medium\">" + esc(v) + "</div></div>";
+
+  function card(a) {
+    const head =
+      '<div class="flex items-start justify-between gap-2 mb-1">' +
+      '<a href="' + _open(a.agent_id) + '" class="font-medium text-base hover:text-primary-container">' + esc(a.name) + "</a>" +
+      statusBadge(a.status) + "</div>" +
+      '<p class="text-sm text-on-surface-variant mb-4 line-clamp-2 min-h-[20px]">' + esc(a.description || "No description yet") + "</p>";
+
+    let body;
+    if (a.status === "draft") {
+      body = panel("surface-container", "text-on-surface-variant",
+        "Setup incomplete · " + a.readiness.completed + "/" + a.readiness.total + " steps done") +
+        '<a href="' + _open(a.agent_id) + '" class="' + C.btn + ' w-full justify-center mt-3">Continue setup</a>';
+    } else if (a.status === "ready") {
+      body = panel("secondary-container/40", "text-secondary", "✓ Ready to deploy") +
+        '<a href="' + _open(a.agent_id) + '" class="' + C.btn + ' w-full justify-center mt-3">Deploy</a>';
+    } else if (a.calls === 0) {
+      // Active/attention but no traffic yet — meaningful context, not empty metrics.
+      body = panel("surface-container", "text-on-surface-variant",
+        "No calls yet · your activity will appear here once it handles its first call") +
+        '<div class="mt-3 text-right"><a href="' + _open(a.agent_id) + '" class="' + linkBtn + '">Open Agent →</a></div>';
+    } else {
+      const metrics =
+        '<div class="grid grid-cols-2 gap-x-6 gap-y-3 mb-4">' +
+        stat("Calls", a.calls) + stat("Goal success", rate(a.goal_success_rate, a.calls)) +
+        stat("AI containment", rate(a.containment_rate, a.calls)) + stat("Cost / min", money(a.cost_per_minute)) +
+        "</div>";
+      const langs = a.languages && a.languages.length
+        ? '<div class="text-xs text-on-surface-variant mb-3">' + esc(a.languages.join(" · ")) + "</div>" : "";
+      const reason = a.status === "needs_attention" && a.attention_reason
+        ? '<div class="text-sm text-[#b45309] mb-3">⚠ ' + esc(a.attention_reason) + "</div>" : "";
+      const action = a.status === "needs_attention"
+        ? '<a href="' + _open(a.agent_id) + '" class="' + C.btn + '">Review</a>'
+        : '<a href="' + _open(a.agent_id) + '" class="' + linkBtn + '">Open Agent →</a>';
+      body = metrics + langs + reason +
+        '<div class="pt-3 border-t border-outline-variant/30 flex items-center justify-between">' +
+        healthPill(a.health_score, a.calls) + action + "</div>";
+    }
+    return '<div class="' + C.card + '">' + head + body + "</div>";
+  }
+
+  function panel(bg, textCls, msg) {
+    return '<div class="rounded-lg bg-' + bg + ' px-3 py-3 text-sm ' + textCls + '">' + esc(msg) + "</div>";
   }
   function tableView(list) {
     const rows = list.map((a) =>
