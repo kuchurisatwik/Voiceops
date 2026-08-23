@@ -11,7 +11,7 @@ from app.audit import record_audit
 from app.db import get_db
 from app.deps import Principal, get_principal, require_role
 from app.models import Agent, Goal, GoalResult
-from app.schemas import GoalCreate, GoalOut, GoalResultOut
+from app.schemas import GoalCreate, GoalOut
 
 router = APIRouter(prefix="/v1", tags=["goals"])
 
@@ -60,15 +60,44 @@ def list_goals(
     return query.order_by(Goal.created_at.desc()).all()
 
 
-@router.get("/calls/{call_id}/goals", response_model=list[GoalResultOut])
+@router.delete("/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_goal(
+    goal_id: str,
+    principal: Principal = Depends(require_role("owner", "admin", "agent_manager")),
+    db: Session = Depends(get_db),
+) -> None:
+    """Remove a goal definition from this agent (RBAC-gated, audited)."""
+    goal = (
+        db.query(Goal)
+        .filter(Goal.id == goal_id, Goal.organization_id == principal.organization_id)
+        .first()
+    )
+    if goal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
+    db.delete(goal)
+    db.commit()
+    record_audit(
+        db, action="goal.delete", outcome="success",
+        organization_id=principal.organization_id, actor_id=principal.user_id,
+        resource_type="goal", resource_id=goal_id,
+    )
+
+
+@router.get("/calls/{call_id}/goals")
 def list_call_goal_results(
     call_id: str,
     principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
-) -> list[GoalResult]:
-    return (
+) -> list[dict]:
+    results = (
         db.query(GoalResult)
         .filter(GoalResult.organization_id == principal.organization_id, GoalResult.call_id == call_id)
         .order_by(GoalResult.created_at.asc())
         .all()
     )
+    return [
+        {"id": r.id, "goal_id": r.goal_id, "call_id": r.call_id,
+         "achieved": r.achieved, "detail_json": r.detail_json,
+         "created_at": r.created_at.isoformat()}
+        for r in results
+    ]

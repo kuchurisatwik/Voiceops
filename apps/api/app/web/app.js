@@ -1100,27 +1100,70 @@
     try { goals = await api("/v1/goals?agent_id=" + d.agent_id); } catch (e) {}
     const perfByName = {};
     (d.goals || []).forEach((g) => { perfByName[g.name] = g; });
-    const existing = (goals || []).map((g) => {
-      const p = perfByName[g.name];
-      return '<div class="' + C.card + '"><div class="flex items-center justify-between"><div class="font-medium">' + esc(g.name) + "</div>" +
-        (p ? '<span class="text-sm text-secondary">' + p.completion_rate + "% completed</span>" : '<span class="text-xs text-on-surface-variant">no data</span>') + "</div>" +
-        '<p class="text-sm text-on-surface-variant mt-1">' + esc(g.description || "") + "</p>" +
-        (p ? '<div class="text-xs text-on-surface-variant mt-2">' + p.completed + "/" + p.total + " calls · " + p.failed_or_partial + " failed/partial</div>" : "") + "</div>";
+
+    // Set of already-added goal names to visually mark templates as added.
+    const addedNames = new Set((goals || []).map((g) => g.name));
+
+    // ---- Template picker ---------------------------------------------------
+    const templates = GOAL_TEMPLATES.map(([name, label, ask, success], i) => {
+      const added = addedNames.has(name);
+      return '<button data-i="' + i + '" data-name="' + esc(name) + '" ' +
+        (added ? 'disabled aria-pressed="true"' : "") +
+        ' class="goal-tpl text-left rounded-xl border transition ' +
+        (added
+          ? "border-secondary/40 bg-secondary-container/20 opacity-70 cursor-default"
+          : "border-outline-variant/40 bg-surface-container-lowest hover:border-primary-container hover:bg-primary-container/5") +
+        ' p-4">' +
+        '<div class="flex items-start justify-between gap-2">' +
+        '<div class="font-medium text-sm">' + esc(label) + "</div>" +
+        (added ? '<span class="text-xs text-secondary">Added</span>' : "") + "</div>" +
+        (ask.length ? '<div class="text-xs text-on-surface-variant mt-1">Ask for: ' + esc(ask.join(", ")) + "</div>" : "") +
+        '<div class="text-xs text-on-surface-variant mt-0.5">Success when: ' + esc(success) + "</div></button>";
     }).join("");
-    const templates = GOAL_TEMPLATES.map(([name, label, ask, success], i) =>
-      '<button data-i="' + i + '" class="goal-tpl text-left ' + C.card + ' hover:ring-1 hover:ring-primary-container">' +
-      '<div class="font-medium text-sm">' + esc(label) + "</div>" +
-      (ask.length ? '<div class="text-xs text-on-surface-variant mt-1">Ask for: ' + esc(ask.join(", ")) + "</div>" : "") +
-      '<div class="text-xs text-on-surface-variant mt-0.5">Success: ' + esc(success) + "</div></button>").join("");
-    c.innerHTML = '<div class="mb-6"><div class="font-medium mb-1">What should this agent accomplish?</div>' +
-      '<p class="text-sm text-on-surface-variant mb-3">Pick a business goal to add it to this agent.</p>' +
-      '<div class="grid md:grid-cols-3 gap-3">' + templates + "</div></div>" +
-      '<div class="font-medium mb-3">This agent\'s goals</div>' +
-      (existing ? '<div class="grid md:grid-cols-2 gap-3">' + existing + "</div>" : '<div class="text-sm text-on-surface-variant">No goals yet -- add one above.</div>');
-    document.querySelectorAll(".goal-tpl").forEach((b) => b.addEventListener("click", async () => {
+
+    // ---- Existing goals ----------------------------------------------------
+    const existingHtml = (goals || []).length ? (goals || []).map((g) => {
+      const p = perfByName[g.name];
+      const pct = p ? p.completion_rate : null;
+      const pctColor = pct == null ? "#c7c4d8" : (pct >= 80 ? "#006a61" : (pct >= 50 ? "#b45309" : "#ba1a1a"));
+      return '<div class="flex items-start justify-between gap-4 py-4 border-b border-outline-variant/20 last:border-0 goal-row" data-id="' + esc(g.id) + '">' +
+        '<div class="min-w-0 flex-1">' +
+        '<div class="flex items-center gap-2 mb-0.5"><span class="font-medium text-sm">' + esc(g.name.replace(/_/g, " ")) + "</span>" +
+        (pct != null ? '<span class="text-xs font-medium" style="color:' + pctColor + '">' + pct + "% success</span>" : "") + "</div>" +
+        (g.description ? '<div class="text-xs text-on-surface-variant">' + esc(g.description) + "</div>" : "") +
+        (p ? '<div class="text-xs text-on-surface-variant mt-1">' + p.completed + " completed · " + p.failed_or_partial + " failed</div>" : "") +
+        "</div>" +
+        '<button class="goal-del shrink-0 flex items-center gap-1 border border-outline-variant/50 px-2.5 py-1 rounded-lg text-xs hover:bg-error/10 hover:border-error/40 hover:text-error transition-colors" data-id="' + esc(g.id) + '">' +
+        icon("delete", 14) + "Remove</button></div>";
+    }).join("") :
+    '<div class="text-center py-8"><div class="text-on-surface-variant">' + icon("flag", 28) + "</div>" +
+    '<div class="text-sm font-medium mt-2">No goals yet</div>' +
+    '<p class="text-xs text-on-surface-variant mt-1">Pick a goal from the templates above to get started.</p></div>';
+
+    // ---- Layout ------------------------------------------------------------
+    c.innerHTML =
+      '<div class="mb-6"><div class="font-semibold text-base mb-1">What should this agent accomplish?</div>' +
+      '<p class="text-sm text-on-surface-variant mb-4">Select business goals. Already added goals are highlighted. Click a goal to add it.</p>' +
+      '<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">' + templates + "</div></div>" +
+      '<div class="' + C.card + ' p-0 overflow-hidden">' +
+      '<div class="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between">' +
+      '<div class="font-medium">This agent\'s goals <span class="text-sm font-normal text-on-surface-variant">' +
+      ((goals || []).length ? (goals.length + " configured") : "none") + "</span></div></div>" +
+      '<div class="px-5" id="goals-list">' + existingHtml + "</div></div>";
+
+    // Add goal on template click.
+    document.querySelectorAll(".goal-tpl:not([disabled])").forEach((b) => b.addEventListener("click", async () => {
       const [name, label, ask, success] = GOAL_TEMPLATES[b.dataset.i];
       const desc = (ask.length ? "Ask for: " + ask.join(", ") + ". " : "") + "Success when: " + success + ".";
-      try { await api("/v1/goals", { method: "POST", body: { agent_id: d.agent_id, name, description: desc } }); toast("Goal added"); renderGoalsTab(d, c); }
+      b.disabled = true; b.textContent = "Adding...";
+      try { await api("/v1/goals", { method: "POST", body: { agent_id: d.agent_id, name, description: desc } }); renderGoalsTab(d, c); }
+      catch (e) { toast(e.message, "error"); b.disabled = false; }
+    }));
+
+    // Remove goal.
+    document.querySelectorAll(".goal-del").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Remove this goal? Existing call results are kept.")) return;
+      try { await api("/v1/goals/" + b.dataset.id, { method: "DELETE" }); renderGoalsTab(d, c); }
       catch (e) { toast(e.message, "error"); }
     }));
   }

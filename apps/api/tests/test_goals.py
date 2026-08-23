@@ -78,3 +78,25 @@ def test_create_goal_requires_owned_agent(client):
     resp = client.post("/v1/goals", json={"agent_id": agent_b, "name": "g"},
                        headers=auth_header(a["access_token"]))
     assert resp.status_code == 404
+
+
+def test_delete_goal(client):
+    from tests.conftest import auth_header, signup
+    a = signup(client, "goal-del@clinic.example.com", "Goal Del")
+    hdr = auth_header(a["access_token"])
+    aid = client.post("/v1/agents", json={"name": "A"}, headers=hdr).json()["id"]
+    gid = client.post("/v1/goals", json={"agent_id": aid, "name": "book"}, headers=hdr).json()["id"]
+    assert client.delete("/v1/goals/" + gid, headers=hdr).status_code == 204
+    assert client.delete("/v1/goals/" + gid, headers=hdr).status_code == 404
+
+
+def test_delete_goal_tenant_isolated(client):
+    from tests.conftest import auth_header, signup
+    a = signup(client, "goal-iso-a@clinic.example.com", "Goal Iso A")
+    b = signup(client, "goal-iso-b@clinic.example.com", "Goal Iso B")
+    aid = client.post("/v1/agents", json={"name": "A"}, headers=auth_header(a["access_token"])).json()["id"]
+    gid = (
+        client.post("/v1/goals", json={"agent_id": aid, "name": "book"},
+                    headers=auth_header(a["access_token"])).json()["id"]
+    )
+    assert client.delete("/v1/goals/" + gid, headers=auth_header(b["access_token"])).status_code == 404
