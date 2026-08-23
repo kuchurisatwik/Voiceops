@@ -1575,67 +1575,212 @@
 /* ---- Knowledge bases ----------------------------------------------------- */
 (function () {
   const V = window.__vo;
-  const { api, esc, C, views, layout, pageHeader, app, toast, bind } = V;
+  const { api, esc, C, views, layout, app, toast, bind, icon } = V;
+
+  const DOC_TEMPLATES = [
+    { label: "Opening hours & schedule", placeholder: "We are open Monday to Saturday from 9 AM to 8 PM. We are closed on Sundays and national holidays." },
+    { label: "Services & treatments", placeholder: "We offer general dentistry, root canal treatment, dental implants, braces, and teeth whitening." },
+    { label: "Pricing & fees", placeholder: "Root canal: starting at INR 2,500. Dental implant: starting at INR 15,000. Consultation: INR 300." },
+    { label: "Insurance & payments", placeholder: "We accept all major insurance TPAs. We accept cash, UPI, and all major credit/debit cards." },
+    { label: "Appointment rules", placeholder: "Please bring your Aadhar card for the first visit. Arrive 10 minutes early to complete forms." },
+    { label: "About the clinic", placeholder: "Apex Dental Clinic was founded by Dr. Ananya Sharma with 15 years of experience in cosmetic and restorative dentistry." },
+    { label: "Custom", placeholder: "Write anything the agent should know..." },
+  ];
+
+  const STATUS_STYLE = {
+    ready: { dot: "#006a61", label: "Ready" },
+    indexing: { dot: "#4f46e5", label: "Indexing..." },
+    pending: { dot: "#b45309", label: "Pending" },
+    error: { dot: "#ba1a1a", label: "Error" },
+  };
 
   views.knowledge = async function () {
-    app().innerHTML = layout("knowledge", pageHeader("Knowledge",
-      '<button id="new" class="' + C.btn + '">' + V.icon("add", 18) + "New base</button>") +
-      '<div id="list" class="text-on-surface-variant">Loading…</div>');
-    bind("new", "click", showCreate);
+    const header =
+      '<div class="flex items-start justify-between mb-6"><div>' +
+      '<h1 class="' + C.h1 + '">Knowledge</h1>' +
+      '<p class="text-on-surface-variant mt-1 text-sm">Teach your agents what to say by uploading clinic information, FAQs, and policies.</p></div>' +
+      '<button id="new_kb" class="' + C.btn + '">' + icon("add", 18) + ' New Knowledge Base</button></div>';
+    app().innerHTML = layout("knowledge", header + '<div id="kb-list">Loading...</div>');
+    bind("new_kb", "click", showCreateKB);
     await refresh();
   };
-  async function refresh() {
-    const kbs = await api("/v1/knowledge-bases");
-    const cards = (kbs || []).map((kb) =>
-      '<div class="' + C.card + ' mb-3"><div class="flex items-center justify-between">' +
-      '<div class="font-medium">' + esc(kb.name) + "</div></div>" +
-      '<div class="mt-3 grid md:grid-cols-2 gap-3">' +
-      '<div><label class="' + C.label + '">Add document</label>' +
-      '<input class="' + C.input + ' mb-2 kb_title" placeholder="title" data-kb="' + esc(kb.id) + '"/>' +
-      '<textarea class="' + C.input + ' kb_text" rows="2" placeholder="document text…" data-kb="' + esc(kb.id) + '"></textarea>' +
-      '<button class="' + C.btn + ' mt-2 kb_upload" data-kb="' + esc(kb.id) + '">Upload</button></div>' +
-      '<div><label class="' + C.label + '">Test retrieval</label>' +
-      '<input class="' + C.input + ' mb-2 kb_q" placeholder="what are your hours?" data-kb="' + esc(kb.id) + '"/>' +
-      '<button class="' + C.ghost + ' kb_search" data-kb="' + esc(kb.id) + '">Search</button>' +
-      '<div class="mt-2 text-sm kb_res" id="res_' + esc(kb.id) + '"></div></div></div></div>'
-    ).join("") || '<div class="' + C.card + '">No knowledge bases yet.</div>';
-    document.getElementById("list").innerHTML = cards;
 
-    document.querySelectorAll(".kb_upload").forEach((b) => b.addEventListener("click", async () => {
-      const kb = b.dataset.kb;
-      const title = document.querySelector('.kb_title[data-kb="' + kb + '"]').value.trim();
-      const text = document.querySelector('.kb_text[data-kb="' + kb + '"]').value.trim();
-      if (!title || !text) return toast("Title and text required", "error");
-      try {
-        const d = await api("/v1/knowledge-bases/" + kb + "/documents", { method: "POST", body: { title, text } });
-        toast("Document " + d.status);
-      } catch (e) { toast(e.message, "error"); }
+  async function refresh() {
+    let kbs = [];
+    try { kbs = await api("/v1/knowledge-bases"); } catch (e) {}
+
+    if (!kbs || !kbs.length) {
+      document.getElementById("kb-list").innerHTML =
+        '<div class="' + C.card + ' text-center py-16">' +
+        '<div class="text-primary-container mb-3">' + icon("menu_book", 44) + '</div>' +
+        '<div class="text-lg font-medium">No knowledge bases yet</div>' +
+        '<p class="text-sm text-on-surface-variant mt-1 mb-5 max-w-md mx-auto">' +
+        'A knowledge base contains the information your agent uses to answer questions — opening hours, services, pricing, policies.</p>' +
+        '<button id="ks_empty" class="' + C.btn + ' mx-auto">' + icon("add", 18) + ' Create knowledge base</button></div>';
+      bind("ks_empty", "click", showCreateKB);
+      return;
+    }
+
+    // Fetch documents for each KB in parallel.
+    const docsByKB = {};
+    await Promise.all(kbs.map(async (kb) => {
+      try { docsByKB[kb.id] = await api("/v1/knowledge-bases/" + kb.id + "/documents"); }
+      catch (_) { docsByKB[kb.id] = []; }
     }));
-    document.querySelectorAll(".kb_search").forEach((b) => b.addEventListener("click", async () => {
-      const kb = b.dataset.kb;
-      const query = document.querySelector('.kb_q[data-kb="' + kb + '"]').value.trim();
+
+    document.getElementById("kb-list").innerHTML = kbs.map((kb) =>
+      renderKB(kb, docsByKB[kb.id] || [])
+    ).join("") +
+    '<button id="new_kb2" class="' + C.ghost + ' mt-4">' + icon("add", 16) + ' New Knowledge Base</button>';
+    bind("new_kb2", "click", showCreateKB);
+
+    // Bind all per-KB and per-doc actions.
+    document.querySelectorAll(".kb-add-doc").forEach((b) => b.addEventListener("click", () => showAddDoc(b.dataset.kb)));
+    document.querySelectorAll(".kb-test").forEach((b) => b.addEventListener("click", () => showTest(b.dataset.kb, b.dataset.name)));
+    document.querySelectorAll(".doc-delete").forEach((b) => b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm("Remove this document? The agent will no longer have access to it.")) return;
       try {
-        const hits = await api("/v1/knowledge-bases/" + kb + "/search", { method: "POST", body: { query, top_k: 3 } });
-        const el = document.getElementById("res_" + kb);
-        el.innerHTML = (hits || []).length
-          ? hits.map((h) => '<div class="mb-1">' + esc(h.content) + ' <span class="text-on-surface-variant">(' + h.score + ")</span></div>").join("")
-          : '<div class="text-on-surface-variant">No matches.</div>';
-      } catch (e) { toast(e.message, "error"); }
+        await api("/v1/knowledge-bases/" + b.dataset.kb + "/documents/" + b.dataset.doc, { method: "DELETE" });
+        toast("Document removed"); await refresh();
+      } catch (err) { toast(err.message, "error"); }
     }));
   }
-  function showCreate() {
-    document.getElementById("list").insertAdjacentHTML("beforebegin",
-      '<div id="box" class="' + C.card + ' mb-4"><div class="font-medium mb-3">New knowledge base</div>' +
-      '<input id="kb_name" class="' + C.input + '" placeholder="Clinic FAQ"/>' +
-      "<div class='mt-3 flex gap-2'><button id='kb_save' class='" + C.btn + "'>Create</button>" +
-      "<button id='kb_cancel' class='" + C.ghost + "'>Cancel</button></div></div>");
-    bind("kb_cancel", "click", () => document.getElementById("box").remove());
-    bind("kb_save", "click", async () => {
+
+  function renderKB(kb, docs) {
+    const totalChunks = docs.reduce((n, d) => n + (d.chunk_count || 0), 0);
+    const st = STATUS_STYLE;
+
+    const docList = docs.length
+      ? docs.map((d) => {
+          const s = st[d.status] || st.pending;
+          return '<div class="flex items-center justify-between py-2.5 border-b border-outline-variant/15 last:border-0 group">' +
+            '<div class="flex items-center gap-3 min-w-0">' +
+            '<span style="width:7px;height:7px;border-radius:9999px;background:' + s.dot + ';flex-shrink:0"></span>' +
+            '<div class="min-w-0"><div class="text-sm font-medium truncate">' + esc(d.title) + '</div>' +
+            '<div class="text-xs text-on-surface-variant">' + s.label +
+            (d.chunk_count ? " · " + d.chunk_count + " chunks" : "") +
+            (d.error ? " · " + esc(d.error) : "") + '</div></div></div>' +
+            '<button class="doc-delete opacity-0 group-hover:opacity-100 transition-opacity text-on-surface-variant hover:text-error px-2 py-1 rounded" data-kb="' + esc(kb.id) + '" data-doc="' + esc(d.id) + '" title="Remove document">' +
+            icon("delete", 16) + '</button></div>';
+        }).join("")
+      : '<div class="text-sm text-on-surface-variant py-4 text-center">No documents yet. Add one below.</div>';
+
+    return '<div class="' + C.card + ' mb-5 p-0 overflow-hidden">' +
+      '<div class="flex items-center justify-between px-5 py-4 border-b border-outline-variant/30">' +
+      '<div><div class="font-medium">' + esc(kb.name) + '</div>' +
+      '<div class="text-xs text-on-surface-variant mt-0.5">' +
+      docs.length + ' document' + (docs.length === 1 ? '' : 's') +
+      (totalChunks ? " · " + totalChunks + " indexed chunks" : "") + '</div></div>' +
+      '<div class="flex gap-2">' +
+      '<button class="kb-test ' + C.ghost + ' text-xs px-3 py-1.5" data-kb="' + esc(kb.id) + '" data-name="' + esc(kb.name) + '">Test retrieval</button>' +
+      '<button class="kb-add-doc ' + C.btn + ' text-xs" data-kb="' + esc(kb.id) + '">' + icon("add", 16) + ' Add content</button>' +
+      '</div></div>' +
+      '<div class="px-5">' + docList + '</div></div>';
+  }
+
+  function showCreateKB() {
+    const modal = openModal("New Knowledge Base",
+      '<div class="space-y-4">' +
+      '<div><label class="' + C.label + '">Name</label>' +
+      '<input id="kb_name" class="' + C.input + '" placeholder="e.g. Clinic FAQ"/>' +
+      '<p class="text-xs text-on-surface-variant mt-1">Give it a clear name so you know what it contains.</p></div>' +
+      '</div>');
+    modal.querySelector("#m_save").addEventListener("click", async () => {
       const name = document.getElementById("kb_name").value.trim();
       if (!name) return toast("Name required", "error");
-      try { await api("/v1/knowledge-bases", { method: "POST", body: { name } }); document.getElementById("box").remove(); toast("Created"); await refresh(); }
+      try { await api("/v1/knowledge-bases", { method: "POST", body: { name } }); modal.remove(); toast("Knowledge base created"); await refresh(); }
       catch (e) { toast(e.message, "error"); }
     });
+  }
+
+  function showAddDoc(kbId) {
+    const tplOpts = DOC_TEMPLATES.map((t, i) =>
+      '<option value="' + i + '">' + t.label + '</option>'
+    ).join("");
+    const modal = openModal("Add content",
+      '<div class="space-y-4">' +
+      '<div><label class="' + C.label + '">What type of content?</label>' +
+      '<select id="doc_tpl" class="' + C.input + '">' + tplOpts + '</select></div>' +
+      '<div><label class="' + C.label + '">Title</label><input id="doc_title" class="' + C.input + '" placeholder="Opening hours"/></div>' +
+      '<div><label class="' + C.label + '">Content</label>' +
+      '<textarea id="doc_text" rows="6" class="' + C.input + '" placeholder="Paste or type your clinic information here..."></textarea>' +
+      '<p class="text-xs text-on-surface-variant mt-1">Write clearly and naturally. The agent will quote this verbatim when answering callers.</p></div>' +
+      '</div>');
+    const tplSel = document.getElementById("doc_tpl");
+    const titleEl = document.getElementById("doc_title");
+    const textEl = document.getElementById("doc_text");
+    function applyTemplate(idx) {
+      const t = DOC_TEMPLATES[idx];
+      titleEl.value = t.label === "Custom" ? "" : t.label;
+      textEl.placeholder = t.placeholder;
+    }
+    applyTemplate(0);
+    tplSel.addEventListener("change", () => applyTemplate(parseInt(tplSel.value)));
+    modal.querySelector("#m_save").addEventListener("click", async () => {
+      const title = titleEl.value.trim();
+      const text = textEl.value.trim();
+      if (!title) return toast("Title required", "error");
+      if (!text) return toast("Content required", "error");
+      const btn = modal.querySelector("#m_save");
+      btn.textContent = "Saving..."; btn.disabled = true;
+      try {
+        const d = await api("/v1/knowledge-bases/" + kbId + "/documents", { method: "POST", body: { title, text } });
+        modal.remove();
+        toast(d.status === "ready" ? "Document added and indexed" : "Document added (" + d.status + ")", d.status === "ready" ? "" : "error");
+        await refresh();
+      } catch (e) { toast(e.message, "error"); btn.textContent = "Save"; btn.disabled = false; }
+    });
+  }
+
+  function showTest(kbId, kbName) {
+    const modal = openModal("Test: " + kbName,
+      '<p class="text-sm text-on-surface-variant mb-4">Ask a question as if you were a caller. See what the agent would retrieve and say back.</p>' +
+      '<div class="flex gap-2 mb-4"><input id="tq" class="' + C.input + ' flex-1" placeholder="e.g. what are your opening hours?"/>' +
+      '<button id="tgo" class="' + C.btn + '">Ask</button></div>' +
+      '<div id="tres" class="space-y-2"></div>');
+    async function run() {
+      const q = document.getElementById("tq").value.trim();
+      if (!q) return;
+      const res = document.getElementById("tres");
+      res.innerHTML = '<div class="text-sm text-on-surface-variant">Searching...</div>';
+      try {
+        const hits = await api("/v1/knowledge-bases/" + kbId + "/search", { method: "POST", body: { query: q, top_k: 5 } });
+        if (!hits.length) {
+          res.innerHTML = '<div class="' + C.card + ' text-sm text-on-surface-variant py-4 text-center">No relevant content found for this question. Try adding more documents or rephrasing.</div>';
+          return;
+        }
+        res.innerHTML = '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant mb-2">Retrieved ' + hits.length + ' passage' + (hits.length === 1 ? '' : 's') + '</div>' +
+          hits.map((h) =>
+            '<div class="rounded-xl border border-outline-variant/40 p-4">' +
+            '<div class="text-sm">' + esc(h.content) + '</div>' +
+            '<div class="text-xs text-on-surface-variant mt-2 flex items-center gap-2">' +
+            '<span>Relevance: ' + Math.round(h.score * 100) + '%</span>' +
+            '<span class="inline-block w-24 h-1.5 rounded-full bg-surface-container"><span style="display:block;width:' + Math.round(h.score * 100) + '%;height:100%;border-radius:9999px;background:' + (h.score > 0.7 ? '#006a61' : h.score > 0.4 ? '#b45309' : '#c7c4d8') + '"></span></span>' +
+            '</div></div>'
+          ).join("") +
+          '<div class="text-xs text-on-surface-variant mt-3 p-3 rounded-lg bg-surface-container">The agent would use the most relevant passage above to answer the caller. If results are poor, add more specific documents.</div>';
+      } catch (e) { res.innerHTML = '<div class="text-sm text-error">' + esc(e.message) + '</div>'; }
+    }
+    document.getElementById("tgo").addEventListener("click", run);
+    document.getElementById("tq").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+  }
+
+  function openModal(title, bodyHtml) {
+    const el = document.createElement("div");
+    el.className = "fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-6 overflow-auto";
+    el.innerHTML =
+      '<div class="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg mt-12 p-6">' +
+      '<div class="flex items-center justify-between mb-4"><h2 class="text-lg font-semibold">' + esc(title) + '</h2>' +
+      '<button id="m_close" class="text-on-surface-variant">' + icon("close", 20) + '</button></div>' +
+      bodyHtml +
+      '<div class="mt-5 flex gap-2"><button id="m_save" class="' + C.btn + '">Save</button>' +
+      '<button id="m_cancel" class="' + C.ghost + '">Cancel</button></div></div>';
+    document.body.appendChild(el);
+    el.querySelector("#m_close").addEventListener("click", () => el.remove());
+    el.querySelector("#m_cancel").addEventListener("click", () => el.remove());
+    el.addEventListener("click", (e) => { if (e.target === el) el.remove(); });
+    return el;
   }
 })();
 

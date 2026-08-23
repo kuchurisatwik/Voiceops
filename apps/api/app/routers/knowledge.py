@@ -103,6 +103,37 @@ def upload_document(
     return doc
 
 
+@router.delete("/{kb_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    kb_id: str,
+    document_id: str,
+    principal: Principal = Depends(require_role(*_MANAGER)),
+    db: Session = Depends(get_db),
+) -> None:
+    """Remove a document and its chunks from a knowledge base (audited)."""
+    _get_owned_kb(db, principal, kb_id)
+    doc = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.knowledge_base_id == kb_id,
+            Document.organization_id == principal.organization_id,
+        )
+        .first()
+    )
+    if doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    from app.models import DocumentChunk  # local import avoids circular on models
+    db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
+    db.delete(doc)
+    db.commit()
+    record_audit(
+        db, action="document.delete", outcome="success",
+        organization_id=principal.organization_id, actor_id=principal.user_id,
+        resource_type="document", resource_id=document_id,
+    )
+
+
 @router.get("/{kb_id}/documents", response_model=list[DocumentOut])
 def list_documents(
     kb_id: str,
