@@ -548,11 +548,11 @@
   const { api, esc, C, views, layout, app, toast, bind, fmtDur, fmtDate, icon, metric } = V;
 
   const STATUS = {
-    active: ["● Active", "text-secondary"],
-    needs_attention: ["⚠ Needs attention", "text-[#b45309]"],
-    ready: ["✓ Ready to deploy", "text-primary-container"],
-    draft: ["○ Draft", "text-on-surface-variant"],
-    paused: ["⏸ Paused", "text-on-surface-variant"],
+    active: { label: "● Active", cls: "bg-secondary-container/50 text-secondary" },
+    needs_attention: { label: "⚠ Needs attention", cls: "bg-[#b45309]/10 text-[#b45309]" },
+    ready: { label: "✓ Ready", cls: "bg-primary-container/10 text-primary-container" },
+    draft: { label: "○ Draft", cls: "bg-surface-container text-on-surface-variant" },
+    paused: { label: "⏸ Paused", cls: "bg-surface-container text-on-surface-variant" },
   };
   const OUTCOME_ICON = {
     "Completed": ["✓", "text-secondary"], "Human Transfer": ["↗", "text-[#b45309]"],
@@ -579,8 +579,9 @@
   const money = (v) => (v == null ? "—" : "₹" + v);
   const rate = (v, calls) => (calls ? v + "%" : "—");
   function statusBadge(s) {
-    const [label, cls] = STATUS[s] || STATUS.draft;
-    return '<span class="' + cls + ' text-sm font-medium">' + esc(label) + "</span>";
+    const x = STATUS[s] || STATUS.draft;
+    return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ' +
+      x.cls + '">' + esc(x.label) + "</span>";
   }
   function healthPill(score, calls) {
     if (!calls) return '<span class="text-on-surface-variant text-sm">— health</span>';
@@ -612,20 +613,26 @@
     _cache = data.agents || [];
 
     const s = data.summary;
+    const tile = (big, label, dot) =>
+      '<div class="border border-outline-variant/50 rounded-xl px-4 py-2.5 flex items-center gap-2.5 bg-surface-container-lowest">' +
+      (dot ? dot : "") +
+      '<span class="text-lg font-semibold">' + big + "</span>" +
+      '<span class="text-sm text-on-surface-variant">' + esc(label) + "</span></div>";
+    const dotSpan = (color) => '<span style="width:8px;height:8px;border-radius:9999px;background:' + color + '"></span>';
     const summaryLine =
-      '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mb-5">' +
-      '<span class="font-medium">' + s.total + " agent" + (s.total === 1 ? "" : "s") + "</span>" +
-      '<span class="text-on-surface-variant">·</span>' +
-      '<span class="text-secondary">● ' + s.active + " Active</span>" +
-      '<span class="text-on-surface-variant">○ ' + (s.draft + s.ready) + " Draft</span>" +
-      '<span class="text-[#b45309]">⚠ ' + s.needs_attention + " Needs attention</span></div>";
+      '<div class="flex flex-wrap gap-3 mb-6">' +
+      tile(s.total, "Total agents") +
+      tile(s.active, "Active", dotSpan("#006a61")) +
+      tile(s.draft + s.ready, "Draft / Ready", dotSpan("#c7c4d8")) +
+      tile(s.needs_attention, "Needs attention", '<span class="text-[#b45309] text-sm">⚠</span>') +
+      "</div>";
 
     const controls =
       '<div class="flex flex-wrap gap-2 mb-4">' +
       '<input id="q" class="' + C.input + ' max-w-xs" placeholder="Search agents…"/>' +
       '<select id="fstatus" class="' + C.input + ' max-w-[160px]">' +
       ["all", "active", "needs_attention", "ready", "draft", "paused"].map((v) =>
-        '<option value="' + v + '">' + (v === "all" ? "All statuses" : STATUS[v] ? STATUS[v][0].replace(/[●⚠✓○⏸]\s*/, "") : v) + "</option>").join("") +
+        '<option value="' + v + '">' + (v === "all" ? "All statuses" : STATUS[v] ? STATUS[v].label.replace(/[●⚠✓○⏸]\s*/, "") : v) + "</option>").join("") +
       "</select>" +
       '<select id="sort" class="' + C.input + ' max-w-[160px]">' +
       '<option value="health">Sort: Health</option><option value="calls">Sort: Calls</option>' +
@@ -670,59 +677,109 @@
       return;
     }
     if ((window.__agview && window.__agview()) === "table") { grid.innerHTML = tableView(list); return; }
-    grid.innerHTML = '<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">' + list.map(card).join("") + "</div>";
+    grid.innerHTML = '<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">' + list.map(card).join("") + "</div>";
+    bindKebabs();
+  }
+
+  function bindKebabs() {
+    const closeAll = () => document.querySelectorAll(".kmenu").forEach((m) => m.classList.add("hidden"));
+    document.querySelectorAll(".kebab").forEach((b) => b.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = b.nextElementSibling;
+      const wasHidden = menu.classList.contains("hidden");
+      closeAll();
+      if (wasHidden) menu.classList.remove("hidden");
+    }));
+    document.querySelectorAll(".kmenu-act").forEach((b) => b.addEventListener("click", async (e) => {
+      e.preventDefault();
+      const status = b.dataset.act === "pause" ? "paused" : "active";
+      try { await api("/v1/agents/" + b.dataset.id, { method: "PATCH", body: { status } }); toast("Agent " + status); views.agents(); }
+      catch (err) { toast(err.message, "error"); }
+    }));
+    if (!window.__kebabDoc) {
+      window.__kebabDoc = true;
+      document.addEventListener("click", () => document.querySelectorAll(".kmenu").forEach((m) => m.classList.add("hidden")));
+    }
   }
 
   const _open = (id) => "#/agents/" + esc(id);
-  const linkBtn = "text-sm font-medium text-primary-container hover:underline";
+  const outBtn = "inline-flex items-center gap-1 border border-outline-variant/60 px-3 py-1.5 rounded-lg text-sm hover:bg-surface-container transition-colors";
 
-  function stat(k, v) {
-    return '<div><div class="text-xs text-on-surface-variant">' + esc(k) + '</div>' +
-      '<div class="font-medium text-sm mt-0.5">' + esc(v) + "</div></div>";
+  function stat(v, label) {
+    return '<div><div class="text-lg font-semibold">' + esc(v) + "</div>" +
+      '<div class="text-xs text-on-surface-variant mt-0.5">' + esc(label) + "</div></div>";
+  }
+
+  function kebab(a) {
+    const extra = a.raw_status === "active"
+      ? '<button data-act="pause" data-id="' + a.agent_id + '" class="kmenu-act block w-full text-left px-3 py-1.5 hover:bg-surface-container">Pause</button>'
+      : (a.raw_status === "paused"
+        ? '<button data-act="resume" data-id="' + a.agent_id + '" class="kmenu-act block w-full text-left px-3 py-1.5 hover:bg-surface-container">Resume</button>' : "");
+    return '<div class="relative">' +
+      '<button class="kebab p-1 rounded hover:bg-surface-container text-on-surface-variant">' + icon("more_vert", 18) + "</button>" +
+      '<div class="kmenu hidden absolute right-0 mt-1 w-40 bg-surface-container-lowest border border-outline-variant/50 rounded-lg shadow-lg z-20 py-1 text-sm">' +
+      '<a href="' + _open(a.agent_id) + '" class="block px-3 py-1.5 hover:bg-surface-container">Open agent</a>' +
+      '<a href="' + _open(a.agent_id) + '/configure" class="block px-3 py-1.5 hover:bg-surface-container">Edit</a>' +
+      extra + "</div></div>";
+  }
+
+  function infoPanel(kind, title, body) {
+    const style = kind === "amber" ? "bg-[#b45309]/8 border border-[#b45309]/20"
+      : "bg-surface-container border border-outline-variant/40";
+    const ic = kind === "amber"
+      ? '<span class="text-[#b45309] shrink-0">' + icon("warning", 18) + "</span>"
+      : '<span class="text-primary-container shrink-0">' + icon("checklist", 18) + "</span>";
+    return '<div class="rounded-lg ' + style + ' px-3 py-3 flex items-start gap-2">' + ic +
+      '<div><div class="text-sm font-medium">' + esc(title) + "</div>" +
+      (body ? '<div class="text-xs text-on-surface-variant mt-0.5">' + esc(body) + "</div>" : "") + "</div></div>";
+  }
+
+  function healthText(score) {
+    const cls = score >= 80 ? "text-secondary" : (score >= 70 ? "text-[#b45309]" : "text-error");
+    const word = score >= 80 ? "Healthy" : (score >= 70 ? "Fair" : "At risk");
+    return '<span class="text-sm">Health <span class="' + cls + ' font-medium">' + score + "/100</span> · " + word + "</span>";
   }
 
   function card(a) {
+    const id = a.agent_id;
     const head =
-      '<div class="flex items-start justify-between gap-2 mb-1">' +
-      '<a href="' + _open(a.agent_id) + '" class="font-medium text-base hover:text-primary-container">' + esc(a.name) + "</a>" +
-      statusBadge(a.status) + "</div>" +
-      '<p class="text-sm text-on-surface-variant mb-4 line-clamp-2 min-h-[20px]">' + esc(a.description || "No description yet") + "</p>";
+      '<div class="flex items-start justify-between gap-2 mb-4">' +
+      '<div class="min-w-0"><a href="' + _open(id) + '" class="font-medium text-base hover:text-primary-container">' + esc(a.name) + "</a>" +
+      '<p class="text-sm text-on-surface-variant mt-0.5 line-clamp-2">' + esc(a.description || "No description yet") + "</p></div>" +
+      '<div class="flex items-center gap-1 shrink-0">' + statusBadge(a.status) + kebab(a) + "</div></div>";
 
     let body;
     if (a.status === "draft") {
-      body = panel("surface-container", "text-on-surface-variant",
-        "Setup incomplete · " + a.readiness.completed + "/" + a.readiness.total + " steps done") +
-        '<a href="' + _open(a.agent_id) + '" class="' + C.btn + ' w-full justify-center mt-3">Continue setup</a>';
+      body = infoPanel("blue", "Setup incomplete", a.readiness.completed + " of " + a.readiness.total + " steps completed") +
+        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center mt-4">Continue setup</a>';
     } else if (a.status === "ready") {
-      body = panel("secondary-container/40", "text-secondary", "✓ Ready to deploy") +
-        '<a href="' + _open(a.agent_id) + '" class="' + C.btn + ' w-full justify-center mt-3">Deploy</a>';
+      body = infoPanel("blue", "Ready to deploy", "All setup steps complete") +
+        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center mt-4">Deploy</a>';
     } else if (a.calls === 0) {
-      // Active/attention but no traffic yet — meaningful context, not empty metrics.
-      body = panel("surface-container", "text-on-surface-variant",
-        "No calls yet · your activity will appear here once it handles its first call") +
-        '<div class="mt-3 text-right"><a href="' + _open(a.agent_id) + '" class="' + linkBtn + '">Open Agent →</a></div>';
+      body = infoPanel(a.status === "needs_attention" ? "amber" : "blue", "No calls yet",
+        "Your activity will appear here once it handles its first call.") +
+        '<div class="mt-4 flex justify-end"><a href="' + _open(id) + '" class="' + outBtn + '">Open Agent →</a></div>';
     } else {
       const metrics =
-        '<div class="grid grid-cols-2 gap-x-6 gap-y-3 mb-4">' +
-        stat("Calls", a.calls) + stat("Goal success", rate(a.goal_success_rate, a.calls)) +
-        stat("AI containment", rate(a.containment_rate, a.calls)) + stat("Cost / min", money(a.cost_per_minute)) +
+        '<div class="grid grid-cols-4 gap-2 mb-1">' +
+        stat(a.calls, "Calls") + stat(rate(a.goal_success_rate, a.calls), "Goal success") +
+        stat(rate(a.containment_rate, a.calls), "AI containment") + stat(money(a.cost_per_minute), "Cost/min") +
         "</div>";
-      const langs = a.languages && a.languages.length
-        ? '<div class="text-xs text-on-surface-variant mb-3">' + esc(a.languages.join(" · ")) + "</div>" : "";
+      const lang = a.languages && a.languages.length
+        ? '<span class="inline-flex items-center gap-1">' + icon("language", 14) + esc(a.languages.join(" · ")) + "</span>" : "<span></span>";
+      const phone = a.phone_number
+        ? '<span class="inline-flex items-center gap-1">' + icon("call", 14) + esc(a.phone_number) + "</span>" : "";
+      const langRow = (a.languages && a.languages.length) || a.phone_number
+        ? '<div class="flex items-center justify-between text-xs text-on-surface-variant py-3 my-3 border-t border-b border-outline-variant/30">' + lang + phone + "</div>"
+        : '<div class="my-3"></div>';
       const reason = a.status === "needs_attention" && a.attention_reason
         ? '<div class="text-sm text-[#b45309] mb-3">⚠ ' + esc(a.attention_reason) + "</div>" : "";
-      const action = a.status === "needs_attention"
-        ? '<a href="' + _open(a.agent_id) + '" class="' + C.btn + '">Review</a>'
-        : '<a href="' + _open(a.agent_id) + '" class="' + linkBtn + '">Open Agent →</a>';
-      body = metrics + langs + reason +
-        '<div class="pt-3 border-t border-outline-variant/30 flex items-center justify-between">' +
-        healthPill(a.health_score, a.calls) + action + "</div>";
+      body = metrics + langRow + reason +
+        '<div class="flex items-center justify-between">' + healthText(a.health_score) +
+        '<a href="' + _open(id) + '" class="' + outBtn + '">Open Agent →</a></div>';
     }
-    return '<div class="' + C.card + '">' + head + body + "</div>";
-  }
-
-  function panel(bg, textCls, msg) {
-    return '<div class="rounded-lg bg-' + bg + ' px-3 py-3 text-sm ' + textCls + '">' + esc(msg) + "</div>";
+    return '<div class="' + C.card + ' flex flex-col">' + head + body + "</div>";
   }
   function tableView(list) {
     const rows = list.map((a) =>
