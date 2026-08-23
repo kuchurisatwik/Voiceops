@@ -677,7 +677,7 @@
       return;
     }
     if ((window.__agview && window.__agview()) === "table") { grid.innerHTML = tableView(list); return; }
-    grid.innerHTML = '<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">' + list.map(card).join("") + "</div>";
+    grid.innerHTML = '<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 auto-rows-fr">' + list.map(card).join("") + "</div>";
     bindKebabs();
   }
 
