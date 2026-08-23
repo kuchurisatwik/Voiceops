@@ -752,14 +752,14 @@
     let body;
     if (a.status === "draft") {
       body = infoPanel("blue", "Setup incomplete", a.readiness.completed + " of " + a.readiness.total + " steps completed") +
-        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center mt-4">Continue setup</a>';
+        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center" style="margin-top:auto">Continue setup</a>';
     } else if (a.status === "ready") {
       body = infoPanel("blue", "Ready to deploy", "All setup steps complete") +
-        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center mt-4">Deploy</a>';
+        '<a href="' + _open(id) + '" class="' + C.btn + ' w-full justify-center" style="margin-top:auto">Deploy</a>';
     } else if (a.calls === 0) {
       body = infoPanel(a.status === "needs_attention" ? "amber" : "blue", "No calls yet",
         "Your activity will appear here once it handles its first call.") +
-        '<div class="mt-4 flex justify-end"><a href="' + _open(id) + '" class="' + outBtn + '">Open Agent →</a></div>';
+        '<div class="flex justify-end" style="margin-top:auto;padding-top:1rem"><a href="' + _open(id) + '" class="' + outBtn + '">Open Agent →</a></div>';
     } else {
       const metrics =
         '<div class="grid grid-cols-4 gap-2 mb-1">' +
@@ -776,10 +776,10 @@
       const reason = a.status === "needs_attention" && a.attention_reason
         ? '<div class="text-sm text-[#b45309] mb-3">⚠ ' + esc(a.attention_reason) + "</div>" : "";
       body = metrics + langRow + reason +
-        '<div class="flex items-center justify-between">' + healthText(a.health_score) +
+        '<div class="flex items-center justify-between" style="margin-top:auto">' + healthText(a.health_score) +
         '<a href="' + _open(id) + '" class="' + outBtn + '">Open Agent →</a></div>';
     }
-    return '<div class="' + C.card + ' flex flex-col">' + head + body + "</div>";
+    return '<div class="' + C.card + ' flex flex-col h-full">' + head + body + "</div>";
   }
   function tableView(list) {
     const rows = list.map((a) =>
