@@ -258,7 +258,7 @@
 
   let curRange = "7d";
   // Which time-series lines are visible.
-  const series = { calls: true, successful: true, goal_completed: true, transfers: true, failed: false };
+  const series = { calls: true, successful: true, goal_completed: false, transfers: false, failed: false };
   const SERIES_META = {
     calls: ["Calls", "#4f46e5"], successful: ["Successful", "#006a61"],
     goal_completed: ["Goal completed", "#3130c0"], transfers: ["Human transfers", "#f59e0b"],
@@ -369,7 +369,7 @@
   views.overview = async function () {
     const header =
       '<div class="flex items-start justify-between mb-6"><div>' +
-      '<h1 class="' + C.h1 + '">Voice Operations</h1>' +
+      '<h1 class="' + C.h1 + '">Overview</h1>' +
       '<p class="text-on-surface-variant mt-1">Monitor your AI agents, business outcomes, and call performance.</p></div>' +
       rangeSelector() + "</div>";
     app().innerHTML = layout("overview", header + '<div id="ov" class="text-on-surface-variant">Loading…</div>');
@@ -380,21 +380,23 @@
     catch (e) { document.getElementById("ov").textContent = e.message; return; }
 
     const k = d.kpis;
+    // Empty workspace: no calls yet → friendly guidance, never misleading zeros.
+    if (k.calls_handled.value === 0) {
+      document.getElementById("ov").innerHTML = emptyOverview(d);
+      bind("ov_create", "click", () => { location.hash = "#/agents"; });
+      return;
+    }
+
+    const successCtx = d.success_rate != null ? d.success_rate + "% of calls" : "";
     const kpis =
-      '<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">' +
-      kpiCard("Calls Handled", k.calls_handled.value, k.calls_handled) +
-      kpiCard("Goal Completion", pct(k.goal_completion_rate.value), k.goal_completion_rate) +
-      kpiCard("AI Containment", pct(k.containment_rate.value), k.containment_rate,
-              null, "no human needed") +
-      kpiCard("Successful Calls", k.successful_calls.value, k.successful_calls) +
+      '<div class="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-6">' +
+      kpiCard("Calls Handled", k.calls_handled.value, k.calls_handled, null, "this period") +
+      kpiCard("Goal Completion", pct(k.goal_completion_rate.value), k.goal_completion_rate, null, "business goals met") +
+      kpiCard("AI Containment", pct(k.containment_rate.value), k.containment_rate, null, "no human needed") +
+      kpiCard("Successful Calls", k.successful_calls.value, k.successful_calls, null, successCtx) +
       costCard(k.avg_cost_per_minute) +
       kpiCard("Cost / Successful", k.cost_per_successful_outcome.value == null ? "—" : "₹" + k.cost_per_successful_outcome.value,
-              k.cost_per_successful_outcome) +
-      kpiCard("Avg Call Duration", fmtDur(k.avg_call_duration_ms.value), k.avg_call_duration_ms) +
-      '<div class="' + C.card + ' shadow-sm ' + (k.agents_needing_attention.value ? "ring-1 ring-error/40" : "") + '">' +
-      '<div class="text-xs font-medium uppercase tracking-wide text-on-surface-variant">Agents Needing Attention</div>' +
-      '<div class="text-3xl font-semibold mt-2 ' + (k.agents_needing_attention.value ? "text-error" : "") + '">' + k.agents_needing_attention.value + "</div>" +
-      '<div class="mt-1 text-xs text-on-surface-variant">' + (k.agents_needing_attention.value ? "review below" : "all healthy") + "</div></div>" +
+              k.cost_per_successful_outcome, null, "per outcome") +
       "</div>";
 
     const perf =
@@ -404,13 +406,49 @@
       '<div id="chart">' + chart(d.timeseries.buckets) + "</div></div>";
 
     document.getElementById("ov").innerHTML =
-      kpis + perf + alertsSection(d.alerts) +
+      kpis + perf +
       '<div class="grid lg:grid-cols-2 gap-6 mb-6">' + agentSection(d.agents) + goalSection(d.goals) + "</div>" +
-      recentSection(d.recent_calls);
+      alertsSection(d.alerts) +
+      '<div class="grid lg:grid-cols-3 gap-6 mb-6"><div class="lg:col-span-1">' + costSection(d.cost) + "</div>" +
+      '<div class="lg:col-span-2">' + recentSection(d.recent_calls) + "</div></div>";
 
     bindLegend(d.timeseries.buckets);
     bindAlertActions();
   };
+
+  function emptyOverview(d) {
+    const hasAgents = (d.agents && d.agents.length) > 0;
+    const msg = hasAgents
+      ? ["Your agents are ready", "Start your first call and performance will appear here."]
+      : ["No calls yet", "Deploy an agent and your call activity will appear here."];
+    return '<div class="' + C.card + ' text-center py-16 max-w-lg mx-auto">' +
+      '<div class="text-primary-container mb-3">' + V.icon("call", 44) + "</div>" +
+      '<div class="text-lg font-medium">' + msg[0] + "</div>" +
+      '<p class="text-sm text-on-surface-variant mt-1 mb-5">' + msg[1] + "</p>" +
+      '<button id="ov_create" class="' + C.btn + ' mx-auto">' + V.icon(hasAgents ? "smart_toy" : "add", 18) +
+      (hasAgents ? "View agents" : "Create Agent") + "</button></div>";
+  }
+
+  function costSection(cost) {
+    if (!cost) return "";
+    const cpm = cost.avg_cost_per_minute;
+    const statusCls = { below: "text-secondary", warn: "text-[#b45309]", over: "text-error", na: "text-on-surface-variant" }[cost.status];
+    const dot = cost.status === "over" ? "⚠ Above target" : (cost.status === "na" ? "No data yet" : "● Healthy");
+    const barPct = cpm == null ? 0 : Math.min(100, Math.round((cpm / cost.hard_limit) * 100));
+    const barColor = cost.status === "over" ? "#ba1a1a" : (cost.status === "warn" ? "#b45309" : "#006a61");
+    const row = (label, val) => '<div class="flex justify-between text-sm py-1"><span class="text-on-surface-variant">' + label +
+      '</span><span class="font-medium">' + val + "</span></div>";
+    return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Cost & Efficiency</div>' +
+      row("Total cost", "₹" + cost.total_inr) +
+      row("Average / min", cpm == null ? "—" : "₹" + cpm) +
+      row("Target / min", "₹" + cost.target.toFixed(2)) +
+      row("Cost / successful", cost.cost_per_successful_outcome == null ? "—" : "₹" + cost.cost_per_successful_outcome) +
+      '<div class="mt-4"><div class="flex justify-between text-xs text-on-surface-variant mb-1"><span>' +
+      (cpm == null ? "—" : "₹" + cpm) + " / ₹" + cost.target.toFixed(2) + " target</span>" +
+      '<span class="' + statusCls + '">' + dot + "</span></div>" +
+      '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + barPct +
+      '%;height:8px;border-radius:9999px;background:' + barColor + '"></div></div></div></div>';
+  }
 
   function alertsSection(alerts) {
     if (!alerts || !alerts.length) return "";
@@ -428,21 +466,28 @@
       "Needs Attention</div>" + '<div class="space-y-3">' + items + "</div></div>";
   }
 
+  function agentStatusLabel(a) {
+    if (a.needs_attention) return '<span class="text-[#b45309]">⚠ Attention</span>';
+    if (!a.calls) return '<span class="text-on-surface-variant">○ Idle</span>';
+    return '<span class="text-secondary">● Healthy</span>';
+  }
   function agentSection(agents) {
-    const rows = (agents || []).map((a) =>
+    const shown = (agents || []).slice(0, 5);
+    const rows = shown.map((a) =>
       "<tr" + (a.needs_attention ? " class='bg-error/5'" : "") + ">" +
-      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a>" +
-      (a.needs_attention ? ' <span class="text-error">' + V.icon("warning", 14) + "</span>" : "") + "</td>" +
+      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/agents/" + esc(a.agent_id) + "'>" + esc(a.name) + "</a></td>" +
+      "<td class='" + C.td + "'>" + agentStatusLabel(a) + "</td>" +
       "<td class='" + C.td + "'>" + a.calls + "</td>" +
-      "<td class='" + C.td + "'>" + a.success_rate + "%</td>" +
-      "<td class='" + C.td + "'>" + a.goal_completion + "%</td>" +
-      "<td class='" + C.td + "'>" + a.containment + "%</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.goal_completion + "%" : "—") + "</td>" +
+      "<td class='" + C.td + "'>" + (a.calls ? a.containment + "%" : "—") + "</td>" +
       "<td class='" + C.td + "'>" + (a.cost_per_min == null ? "—" : "₹" + a.cost_per_min) + "</td>" +
-      "<td class='" + C.td + "'>" + healthBar(a.health) + "</td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No agent activity in this period.</td></tr>";
-    return '<div class="' + C.card + '"><div class="font-medium mb-3">Agent Performance</div>' +
+      "<td class='" + C.td + "'>" + (a.calls ? a.health : "—") + "</td></tr>"
+    ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No agents yet.</td></tr>";
+    return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
+      '<div class="font-medium">Agent Health</div>' +
+      '<a href="#/agents" class="text-sm text-primary-container hover:underline">View all agents</a></div>' +
       '<div class="overflow-x-auto"><table class="w-full">' +
-      "<thead><tr>" + ["Agent", "Calls", "Success", "Goal", "Contain", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
+      "<thead><tr>" + ["Agent", "Status", "Calls", "Goal", "Contain", "Cost/min", "Health"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
       "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
   }
 
@@ -453,24 +498,31 @@
         '<span class="text-on-surface-variant">' + g.completion_rate + "% · " + g.completed + "/" + g.total + "</span></div>" +
         '<div style="height:8px;border-radius:9999px;background:#e5eeff"><div style="width:' + g.completion_rate +
         '%;height:8px;border-radius:9999px;background:' + color + '"></div></div></div>';
-    }).join("") || '<div class="text-sm text-on-surface-variant">No goal outcomes yet.</div>';
-    return '<div class="' + C.card + '"><div class="font-medium mb-3">Goal Performance</div>' + rows + "</div>";
+    }).join("") ||
+      '<div class="text-center py-6"><div class="text-sm font-medium">No goals configured</div>' +
+      '<p class="text-sm text-on-surface-variant mt-1">Add business goals to measure what your agents accomplish.</p></div>';
+    return '<div class="' + C.card + ' h-full"><div class="font-medium mb-3">Business Goals</div>' + rows + "</div>";
   }
 
+  const OUTCOME_ICON = {
+    "Completed": "✓", "Human Transfer": "↗", "Partial": "⚠", "Failed": "✕",
+    "Abandoned": "☎", "In Progress": "•",
+  };
   function recentSection(calls) {
-    const rows = (calls || []).map((c) =>
+    const rows = (calls || []).slice(0, 8).map((c) =>
       "<tr><td class='" + C.td + "'>" + esc(c.caller) + "</td>" +
       "<td class='" + C.td + "'>" + esc(c.agent) + "</td>" +
       "<td class='" + C.td + "'>" + esc(c.goal) + "</td>" +
-      "<td class='" + C.td + "'>" + outcomeBadge(c.outcome) + "</td>" +
+      "<td class='" + C.td + "'><span class='" + (OUTCOME_COLOR[c.outcome] || "") + "'>" + (OUTCOME_ICON[c.outcome] || "") + " " + esc(c.outcome) + "</span></td>" +
       "<td class='" + C.td + "'>" + fmtDur(c.duration_ms) + "</td>" +
       "<td class='" + C.td + "'>" + (c.cost == null ? "—" : "₹" + c.cost) + "</td>" +
-      "<td class='" + C.td + "'>" + V.fmtDate(c.time) + "</td>" +
-      "<td class='" + C.td + "'><a class='text-primary-container hover:underline' href='#/calls/" + esc(c.id) + "'>view</a></td></tr>"
-    ).join("") || "<tr><td class='" + C.td + "' colspan='8'>No calls yet.</td></tr>";
-    return '<div class="' + C.card + '"><div class="font-medium mb-3">Recent Calls</div>' +
+      "<td class='" + C.td + "'>" + V.fmtDate(c.time) + "</td></tr>"
+    ).join("") || "<tr><td class='" + C.td + "' colspan='7'>No calls yet.</td></tr>";
+    return '<div class="' + C.card + ' h-full"><div class="flex items-center justify-between mb-3">' +
+      '<div class="font-medium">Recent Calls</div>' +
+      '<a href="#/calls" class="text-sm text-primary-container hover:underline">View all calls</a></div>' +
       '<div class="overflow-x-auto"><table class="w-full">' +
-      "<thead><tr>" + ["Caller", "Agent", "Goal", "Outcome", "Duration", "Cost", "Time", ""].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
+      "<thead><tr>" + ["Caller", "Agent", "Goal", "Outcome", "Duration", "Cost", "Time"].map((h) => "<th class='" + C.th + "'>" + h + "</th>").join("") +
       "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
   }
 

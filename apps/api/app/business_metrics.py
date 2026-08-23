@@ -335,10 +335,22 @@ def business_overview(db: Session, organization_id: str, range_key: str = "7d",
         "agents_needing_attention": {"value": needing},
     }
 
+    cost = {
+        "total_inr": cur["total_cost_inr"],
+        "avg_cost_per_minute": cur["avg_cost_per_minute"],
+        "target": COST_TARGET_INR,
+        "hard_limit": COST_HARD_LIMIT_INR,
+        "status": _cost_status(cur["avg_cost_per_minute"]),
+        "cost_per_successful_outcome": cur["cost_per_successful_outcome"],
+        "avg_duration_ms": cur["avg_call_duration_ms"],
+    }
+
     return {
         "range": range_key,
         "period": {"start": start.isoformat(), "end": end.isoformat()},
         "kpis": kpis,
+        "cost": cost,
+        "success_rate": cur["success_rate"],
         "timeseries": {"buckets": _timeseries(cur_calls, cur_goal_ids, start, end, bucket)},
         "agents": agents,
         "goals": _goal_performance(db, organization_id, {c.id for c in cur_calls}),
