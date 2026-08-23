@@ -650,7 +650,7 @@
         '<span id="' + id + '_lbl">' + esc(label) + "</span>" +
         icon("expand_more", 16) + "</button>";
     }
-    function ddPanel(id, items, onSelect) {
+    function ddPanel(id, items) {
       return '<div id="' + id + '_panel" class="hidden absolute top-full left-0 mt-1 w-48 bg-surface-container-lowest border border-outline-variant/50 rounded-xl shadow-xl z-30 py-1.5 overflow-hidden">' +
         items.map(([val, label, cls]) =>
           '<button data-val="' + esc(val) + '" class="dd-item w-full text-left px-3 py-2 text-sm hover:bg-surface-container flex items-center gap-2 ' + (cls || "") + '">' +
@@ -661,10 +661,12 @@
     const controls =
       '<div class="flex flex-wrap items-center gap-2 mb-4">' +
       '<div class="relative flex-1 min-w-[180px] max-w-xs">' +
-      '<span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant">' + icon("search", 16) + "</span>" +
+      '<span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">' + icon("search", 16) + "</span>" +
       '<input id="q" class="' + C.input + ' pl-8" placeholder="Search agents..."/></div>' +
-      '<div class="relative"><div>' + ddBtn("dd_status", "All statuses") + ddPanel("dd_status_panel", DD_STATUS, null) + "</div></div>" +
-      '<div class="relative"><div>' + ddBtn("dd_sort", "Sort: Health") + ddPanel("dd_sort_panel", DD_SORT.map(([v, l]) => [v, l, null]), null) + "</div></div>" +
+      '<div class="relative" id="dd_status_wrap">' + ddBtn("dd_status", "All statuses") +
+        ddPanel("dd_status_panel", DD_STATUS) + "</div>" +
+      '<div class="relative" id="dd_sort_wrap">' + ddBtn("dd_sort", "Sort: Health") +
+        ddPanel("dd_sort_panel", DD_SORT.map(([v, l]) => [v, l, null])) + "</div>" +
       '<div class="ml-auto inline-flex rounded-lg border border-outline-variant/60 overflow-hidden">' +
       '<button id="vcards" class="view-btn px-3 py-1.5 text-sm bg-primary-container text-on-primary">Cards</button>' +
       '<button id="vtable" class="view-btn px-3 py-1.5 text-sm hover:bg-surface-container">Table</button></div></div>';
@@ -681,10 +683,13 @@
       if (!btn || !panel) return;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        document.querySelectorAll("[id$='_panel']").forEach((p) => p !== panel && p.classList.add("hidden"));
-        panel.classList.toggle("hidden");
+        const allPanels = document.querySelectorAll("[id$='_panel']");
+        const wasHidden = panel.classList.contains("hidden");
+        allPanels.forEach((p) => p.classList.add("hidden"));
+        if (wasHidden) panel.classList.remove("hidden");
       });
-      panel.querySelectorAll(".dd-item").forEach((item) => item.addEventListener("click", () => {
+      panel.querySelectorAll(".dd-item").forEach((item) => item.addEventListener("click", (e) => {
+        e.stopPropagation();
         onPick(item.dataset.val);
         const picked = items.find(([v]) => v === item.dataset.val);
         document.getElementById(btnId + "_lbl").textContent = picked ? picked[1] : item.dataset.val;
@@ -696,8 +701,10 @@
     bindDD("dd_status", "dd_status_panel", DD_STATUS, (v) => { curStatus = v; });
     bindDD("dd_sort", "dd_sort_panel", DD_SORT, (v) => { curSort = v; });
 
-    // Close dropdowns on outside click.
-    document.addEventListener("click", () => document.querySelectorAll("[id$='_panel']").forEach((p) => p.classList.add("hidden")));
+    // Close all dropdowns when clicking outside.
+    document.addEventListener("click", () =>
+      document.querySelectorAll("[id$='_panel']").forEach((p) => p.classList.add("hidden"))
+    );
 
     // Override renderList to use curStatus/curSort instead of DOM select values.
     window.__agStatus = () => curStatus;
