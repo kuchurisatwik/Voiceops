@@ -35,7 +35,30 @@
     text-transform: none; display: inline-block; white-space: nowrap; word-wrap: normal;
     direction: ltr; -webkit-font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased; }
   body { font-family: Inter, system-ui, sans-serif; }
-  [x-cloak] { display: none; }
+  /* CSS-only dropdown: show panel when the wrapper has focus-within */
+  .vo-dd { position: relative; display: inline-block; }
+  .vo-dd-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 50;
+    min-width: 180px;
+    background: #ffffff;
+    border: 1px solid #c7c4d8;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.10);
+    padding: 6px 0;
+    outline: none;
+  }
+  .vo-dd:focus-within .vo-dd-panel { display: block; }
+  .vo-dd-trigger { cursor: pointer; }
+  .vo-dd-trigger:focus { outline: none; }
+  .vo-dd-item { display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 8px 12px; font-size: 13px; text-align: left; background: none;
+    border: none; cursor: pointer; white-space: nowrap; }
+  .vo-dd-item:hover { background: #e5eeff; }
+  .vo-dd-item.selected { color: #4f46e5; font-weight: 500; }
 </style>
 </head>
 <body class="bg-surface text-on-surface min-h-screen antialiased">

@@ -648,17 +648,17 @@
       ["name", "Name A–Z"],
     ];
 
+
     function ddBtn(id, label) {
-      return '<button id="' + id + '" class="inline-flex items-center gap-1.5 border border-outline-variant/50 bg-surface-container-lowest px-3 py-1.5 rounded-lg text-sm hover:bg-surface-container transition-colors">' +
-        '<span id="' + id + '_lbl">' + esc(label) + "</span>" +
-        icon("expand_more", 16) + "</button>";
+      return '<button type="button" id="' + id + '" class="vo-dd-trigger inline-flex items-center gap-1.5 border border-outline-variant/50 bg-surface-container-lowest px-3 py-1.5 rounded-lg text-sm hover:bg-surface-container transition-colors">' +
+        '<span id="' + id + '_lbl">' + esc(label) + '</span>' + icon("expand_more", 16) + '</button>';
     }
     function ddPanel(id, items) {
-      return '<div id="' + id + '_panel" class="hidden absolute top-full left-0 mt-1 w-48 bg-surface-container-lowest border border-outline-variant/50 rounded-xl shadow-xl z-30 py-1.5 overflow-hidden">' +
+      return '<div class="vo-dd-panel" id="' + id + '_panel">' +
         items.map(([val, label, cls]) =>
-          '<button data-val="' + esc(val) + '" class="dd-item w-full text-left px-3 py-2 text-sm hover:bg-surface-container flex items-center gap-2 ' + (cls || "") + '">' +
-          (cls ? '<span class="text-[10px]">●</span>' : '<span class="w-3"></span>') +
-          esc(label) + "</button>").join("") + "</div>";
+          '<button type="button" data-val="' + esc(val) + '" class="vo-dd-item dd-item">' +
+          (cls ? '<span style="width:8px;height:8px;border-radius:9999px;background:currentColor;opacity:.6;flex-shrink:0"></span>' : '<span style="width:8px"></span>') +
+          esc(label) + '</button>').join("") + '</div>';
     }
 
     const controls =
@@ -666,10 +666,8 @@
       '<div class="relative flex-1 min-w-[180px] max-w-xs">' +
       '<span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">' + icon("search", 16) + "</span>" +
       '<input id="q" class="' + C.input + ' pl-8" placeholder="Search agents..."/></div>' +
-      '<div class="relative" id="dd_status_wrap">' + ddBtn("dd_status", "All statuses") +
-        ddPanel("dd_status_panel", DD_STATUS) + "</div>" +
-      '<div class="relative" id="dd_sort_wrap">' + ddBtn("dd_sort", "Sort: Health") +
-        ddPanel("dd_sort_panel", DD_SORT.map(([v, l]) => [v, l, null])) + "</div>" +
+      '<div class="vo-dd">' + ddBtn("dd_status", "All statuses") + ddPanel("dd_status_panel", DD_STATUS) + "</div>" +
+      '<div class="vo-dd">' + ddBtn("dd_sort", "Sort: Health") + ddPanel("dd_sort_panel", DD_SORT.map(([v, l]) => [v, l, null])) + "</div>" +
       '<div class="ml-auto inline-flex rounded-lg border border-outline-variant/60 overflow-hidden">' +
       '<button id="vcards" class="view-btn px-3 py-1.5 text-sm bg-primary-container text-on-primary">Cards</button>' +
       '<button id="vtable" class="view-btn px-3 py-1.5 text-sm hover:bg-surface-container">Table</button></div></div>';
@@ -679,37 +677,23 @@
     // Bind search.
     bind("q", "input", renderList);
 
-    // Bind custom dropdowns.
+    // Bind custom dropdowns (CSS :focus-within opens panel; mousedown picks item before blur).
     function bindDD(btnId, panelId, items, onPick) {
-      const btn = document.getElementById(btnId);
       const panel = document.getElementById(panelId);
-      if (!btn || !panel) return;
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const allPanels = document.querySelectorAll("[id$='_panel']");
-        const wasHidden = panel.classList.contains("hidden");
-        allPanels.forEach((p) => p.classList.add("hidden"));
-        if (wasHidden) panel.classList.remove("hidden");
-      });
-      panel.querySelectorAll(".dd-item").forEach((item) => item.addEventListener("click", (e) => {
-        e.stopPropagation();
+      if (!panel) return;
+      panel.querySelectorAll(".dd-item").forEach((item) => item.addEventListener("mousedown", (e) => {
+        e.preventDefault();
         onPick(item.dataset.val);
         const picked = items.find(([v]) => v === item.dataset.val);
-        document.getElementById(btnId + "_lbl").textContent = picked ? picked[1] : item.dataset.val;
-        panel.classList.add("hidden");
+        if (picked) document.getElementById(btnId + "_lbl").textContent = picked[1];
+        setTimeout(() => { if (document.activeElement) document.activeElement.blur(); }, 10);
         renderList();
       }));
     }
 
-    bindDD("dd_status", "dd_status_panel", DD_STATUS, (v) => { curStatus = v; });
-    bindDD("dd_sort", "dd_sort_panel", DD_SORT, (v) => { curSort = v; });
-
-    // Close all dropdowns when clicking outside.
-    document.addEventListener("click", () =>
-      document.querySelectorAll("[id$='_panel']").forEach((p) => p.classList.add("hidden"))
-    );
-
     // Override renderList to use curStatus/curSort instead of DOM select values.
+    bindDD("dd_status", "dd_status", DD_STATUS, (v) => { curStatus = v; });
+    bindDD("dd_sort", "dd_sort", DD_SORT, (v) => { curSort = v; });
     window.__agStatus = () => curStatus;
     window.__agSort = () => curSort;
 
