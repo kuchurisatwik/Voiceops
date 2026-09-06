@@ -90,6 +90,34 @@ independently by the Tool Gateway before it runs:
 
 The model can *propose*; only the gateway can *authorize*.
 
+## Implementation notes (verified 2026-09-02)
+
+The rules below are what the API enforces today (see `app/rbac.py`, `app/deps.py` and the
+routers) and what `tests/test_access_control.py` pins. Where the matrix above and the code
+differed, the code was aligned to the matrix.
+
+- **Tenant boundary.** Every token names one workspace; `get_principal` re-checks the
+  membership on every request and binds the Postgres RLS context. Cross-tenant ids answer
+  404. Disabled users cannot sign in. There is deliberately **no platform-wide role**: an
+  owner controls one workspace, and a user in several workspaces switches with
+  `POST /v1/auth/switch-workspace` (a fresh token, audited).
+- **Member management** (`/v1/members`, owners and admins only): you can only grant a role
+  at or below your own, only an owner can grant `owner`, only an owner can change roles or
+  remove another owner, and the last owner can never be demoted or removed. Denied attempts
+  are audited.
+- **Agents.** Creating agents and versions requires owner, admin or agent manager; every
+  member may read.
+- **Analytics / dashboards** are readable by every member, viewers included.
+- **Billing.** Owners and admins may read plans, usage and invoices; only owners may change
+  the plan or generate invoices.
+- **Audit log.** `GET /v1/audit` is tenant-scoped, read-only, and available to analysts and
+  above. `/v1/auth/me` describes the session so the console can hide what a role cannot do;
+  the console is advisory and the server remains authoritative.
+- **Account hygiene.** `POST /v1/auth/change-password` requires the current password;
+  signup and login are rate-limited per IP.
+- Not yet implemented from the matrix: in-app (non-download) recording playback for
+  analysts, outbound call initiation, API keys.
+
 ## Related documents
 
 - `security-architecture.md` — authentication, tenant isolation, Tool Gateway

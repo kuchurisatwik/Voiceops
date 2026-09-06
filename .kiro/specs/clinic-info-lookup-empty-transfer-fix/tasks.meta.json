@@ -1,0 +1,200 @@
+{
+  "pbtResults": {
+    "1. Write bug condition exploration test (BEFORE implementing the fix)": {
+      "status": "passed",
+      "failingExample": "Bug-Condition property FAILED on unfixed code (correct — confirms the bug). retrieve() returned [] for every answerable question when stored chunks are 96-dim (mock) and the query is embedded at a mismatched dimension:\n\nCounterexamples (6/6 mismatch cases failed):\n- retrieve('What is the clinic name?') == []  with 96-dim chunks, 384-dim query\n- retrieve('What is the clinic name?') == []  with 96-dim chunks, 768-dim query\n- retrieve('What dental services do you offer?') == []  with 96-dim chunks, 384-dim query\n- retrieve('What dental services do you offer?') == []  with 96-dim chunks, 768-dim query\n- retrieve('How much is a root canal?') == []  with 96-dim chunks, 384-dim query\n- retrieve('How much is a root canal?') == []  with 96-dim chunks, 768-dim query\n\nSupporting evidence (PASSED on unfixed code, documenting root cause):\n- cosine_similarity(query_vec, stored_vec) == 0.0 for every (96 vs 384) and (96 vs 768) pair — the silent-zero masking defect.\n- Matched-provider control (both mock/96-dim) returns NON-empty relevant chunks for all 3 questions — proves min_score=0.05 is not the culprit.\n\nResult: 6 failed, 9 passed. The mismatch property correctly fails, proving the provider/dimension-mismatch bug exists.",
+      "lastRunTimestamp": 1788189968751
+    }
+  },
+  "executionHistory": {
+    "1. Write bug condition exploration test (BEFORE implementing the fix)": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189575696
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189589124
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788190031982
+      }
+    ],
+    "2. Write preservation property tests (BEFORE implementing the fix)": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189576475
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788190038339
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788191565703
+      }
+    ],
+    "3.1 Add stable provider names, a reconstruct-by-name helper, and a typed mismatch error in `embeddings.py`": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577101
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788191586509
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788191802781
+      }
+    ],
+    "3.2 Add nullable `embed_provider` / `embed_dim` columns to `KnowledgeBase` in `models.py` + Alembic migration": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577174
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788191809506
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192078305
+      }
+    ],
+    "3.3 Record the provider name and dimension on the KnowledgeBase at ingest time in `ingest.py`": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577226
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192083643
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192332897
+      }
+    ],
+    "3.4 Embed the query with the KB's recorded provider and fail loud on residual mismatch in `retrieve.py`": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577284
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192338706
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192579980
+      }
+    ],
+    "3.5 Verify bug condition exploration test now passes": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577342
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192585348
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192603826
+      }
+    ],
+    "3.6 Verify preservation tests still pass": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577381
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192608762
+      }
+    ],
+    "4. Add unit tests for the new/changed knowledge functions": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577429
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192615877
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192871695
+      }
+    ],
+    "5. Add integration tests for the end-to-end lookup and preserved paths": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577482
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192877548
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788193576219
+      }
+    ],
+    "6. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788189577541
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788193582059
+      },
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788193859795
+      }
+    ],
+    "3. Fix for empty knowledge lookup caused by embedding provider/dimension mismatch": [
+      {
+        "executionId": "632fd267-2698-4608-b77a-3b4687f3a76a",
+        "chatSessionId": "sess_fc4b7d59-bab4-4f95-a647-c3392ccbec23",
+        "timestamp": 1788192608835
+      }
+    ]
+  }
+}
