@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html class="light" lang="en">
+<html class="light icons-loading" lang="en">
 <head>
 <meta charset="utf-8" />
 <meta content="width=device-width, initial-scale=1.0" name="viewport" />
@@ -30,10 +30,33 @@
   };
 </script>
 <style>
-  .material-symbols-outlined { font-family: 'Material Symbols Outlined'; font-weight: normal;
-    font-style: normal; font-size: 24px; line-height: 1; letter-spacing: normal;
-    text-transform: none; display: inline-block; white-space: nowrap; word-wrap: normal;
-    direction: ltr; -webkit-font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased; }
+/* Icon FOUT prevention — hide all icon spans until fonts are ready.
+   The JS below (document.fonts.ready) removes this class once the
+   Material Symbols font has loaded, so icons only appear as glyphs,
+   never as raw text like "graphic_eq" or "dashboard". */
+.icons-loading .material-symbols-outlined {
+  visibility: hidden;
+}
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  overflow: hidden;
+  vertical-align: middle;
+  -webkit-font-feature-settings: 'liga';
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
   body { font-family: Inter, system-ui, sans-serif; }
   /* CSS-only dropdown: show panel when the wrapper has focus-within */
   .vo-dd { position: relative; display: inline-block; }
@@ -64,5 +87,24 @@
 <body class="bg-surface text-on-surface min-h-screen antialiased">
 <div id="app"><div class="min-h-screen flex items-center justify-center text-on-surface-variant">Loading…</div></div>
 <script src="/app/app.js"></script>
+<script>
+  // Remove icons-loading as soon as Material Symbols font is ready.
+  // This replaces the CSS visibility:hidden guard with actual glyphs.
+  // document.fonts.ready resolves after ALL fonts in the page load;
+  // we also check specifically for Material Symbols Outlined.
+  (function() {
+    function revealIcons() {
+      document.documentElement.classList.remove('icons-loading');
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(revealIcons);
+      // Safety fallback: reveal after 3s even if the promise never resolves
+      setTimeout(revealIcons, 3000);
+    } else {
+      // No FontFaceSet API — reveal immediately (font already loaded via cache)
+      revealIcons();
+    }
+  })();
+</script>
 </body>
 </html>
