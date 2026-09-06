@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.models import Memory, Recording, Transcript
+from app.services.demo_service import purge_expired_demos
 
 TRANSCRIPT_RETENTION_DAYS = 365
 
@@ -58,7 +59,9 @@ def run_retention(db: Session, now: datetime | None = None) -> dict:
     recordings = purge_expired_recordings(db, now)
     transcripts = purge_expired_transcripts(db, now)
     db.commit()
-    return {"recordings_deleted": recordings, "transcripts_deleted": transcripts}
+    # Self-serve demos past their 24h expiry: agent, knowledge, calls and org are removed.
+    demos = purge_expired_demos(db, now)
+    return {"recordings_deleted": recordings, "transcripts_deleted": transcripts, "demos_purged": demos}
 
 
 def delete_customer_data(db: Session, organization_id: str, customer_id: str) -> dict:

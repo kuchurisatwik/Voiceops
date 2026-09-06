@@ -112,7 +112,10 @@ def test_recording_url_rbac(client):
     assert viewer_resp.status_code == 403
 
 
-def test_signed_recording_url_download_verifies(client):
+def test_signed_recording_url_download_verifies(client, tmp_path):
+    from urllib.parse import parse_qs, urlparse
+
+    get_settings().recordings_dir = str(tmp_path)
     a = signup(client, "p1-dl@clinic.example.com", "P1 DL")
     org = a["organization_id"]
     call_id = str(uuid.uuid4())
@@ -120,11 +123,18 @@ def test_signed_recording_url_download_verifies(client):
     url = client.get(f"/v1/calls/{call_id}/recording", headers=auth_header(a["access_token"])).json()["url"]
 
     path = url.split(get_settings().public_base_url, 1)[1]
+    # Valid signature but no file on disk yet -> graceful 404.
+    assert client.get(path).status_code == 404
+    # Once the real file exists at the keyed location, the signed URL serves its bytes.
+    key = parse_qs(urlparse(url).query)["key"][0]
+    target = tmp_path / key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"OggS-bytes")
     ok = client.get(path)
-    assert ok.status_code == 200
+    assert ok.status_code == 200 and ok.content == b"OggS-bytes"
 
-    tampered = path.replace("sig=", "sig=00")
-    bad = client.get(tampered)
+    # A tampered signature is rejected (403).
+    bad = client.get(path.replace("sig=", "sig=00"))
     assert bad.status_code == 403
 
 

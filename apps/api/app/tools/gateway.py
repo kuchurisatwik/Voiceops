@@ -5,7 +5,7 @@ Pipeline for every call (fail closed at each step):
   2. authorize   — high-risk tools require explicit confirmation/approval
   3. validate    — arguments checked against the tool's input schema
   4. idempotency — a repeated idempotency_key returns the prior result
-  5. execute     — the handler runs (bounded by the tool's timeout policy)
+  5. execute     — the handler runs in a worker thread under the tool's timeout_ms
   6. sanitize    — result shaped to the output schema (no leaking internals)
   7. audit+cost  — an append-only tool_executions row with timing, status, INR cost
 
@@ -14,13 +14,20 @@ The LLM never reaches the database or a business API — only this gateway does.
 from __future__ import annotations
 
 import json
+import threading
 import time
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.db import set_tenant_context
 from app.models import ToolDefinition, ToolExecution
-from app.tools.handlers import ToolHandler, default_handlers
+from app.tools.handlers import ToolContext, ToolHandler, default_handlers
+
+# Deadline used when a tool definition carries no timeout (legacy rows).
+DEFAULT_TIMEOUT_MS = 2000
 
 
 class ToolError(Exception):
@@ -40,6 +47,28 @@ class ToolResult:
 
 def _loads(text: str | None) -> dict:
     return json.loads(text) if text else {}
+
+
+def run_with_deadline(fn, /, *args, timeout_s: float, **kwargs):
+    """Run ``fn`` in a daemon worker thread and wait at most ``timeout_s`` for it.
+
+    Raises ``concurrent.futures.TimeoutError`` past the deadline. Python cannot cancel
+    a running thread, so an overrunning handler is *abandoned*: it keeps running in
+    the background and its eventual result is dropped. A daemon thread (rather than a
+    pool) means a wedged integration never blocks interpreter shutdown either.
+    """
+    future: Future = Future()
+
+    def _runner() -> None:
+        if not future.set_running_or_notify_cancel():
+            return
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except BaseException as err:  # noqa: BLE001 - delivered to the waiting caller
+            future.set_exception(err)
+
+    threading.Thread(target=_runner, name="tool-handler", daemon=True).start()
+    return future.result(timeout=timeout_s)
 
 
 class ToolGateway:
@@ -107,20 +136,34 @@ class ToolGateway:
                                  status="failed", output=None, error=f"no_handler:{tool.kind}",
                                  latency_ms=0, cost=0.0)
 
-        # 5. Execute (handler). 6. Sanitize to the output schema.
+        # 5. Execute (handler) under the tool's deadline. 6. Sanitize to the output schema.
+        ctx = ToolContext(db=self._db, organization_id=organization_id, call_id=call_id, tool_name=tool.name,
+                          idempotency_key=idempotency_key)
+        timeout_s = max(int(tool.timeout_ms or DEFAULT_TIMEOUT_MS), 1) / 1000.0
         started = time.perf_counter()
         try:
-            raw = handler.execute(arguments, config=_loads(tool.config_json))
+            raw = run_with_deadline(
+                handler.execute, arguments, config=_loads(tool.config_json), ctx=ctx, timeout_s=timeout_s
+            )
+        except FutureTimeout:
+            # The handler thread may still be using the request session, so the audit row
+            # is written through a session of its own (fresh connection on Postgres).
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return self._record_detached(organization_id, tool, call_id, idempotency_key, arguments,
+                                          status="timeout", error="tool_timeout", latency_ms=latency_ms)
         except NotImplementedError as err:
             return self._record(organization_id, tool, call_id, idempotency_key, arguments,
                                  status="failed", output=None, error=str(err)[:255],
                                  latency_ms=int((time.perf_counter() - started) * 1000), cost=0.0)
         except Exception as err:  # noqa: BLE001 - handler failures become controlled results
+            # Discard whatever the handler had staged (e.g. a half-written booking) before
+            # the audit row is committed.
+            self._db.rollback()
             return self._record(organization_id, tool, call_id, idempotency_key, arguments,
                                  status="failed", output=None, error=f"handler_error:{type(err).__name__}",
                                  latency_ms=int((time.perf_counter() - started) * 1000), cost=0.0)
         latency_ms = int((time.perf_counter() - started) * 1000)
-        output = self._sanitize(raw, _loads(tool.output_schema_json))
+        output = self._sanitize(raw if isinstance(raw, dict) else {"result": raw}, _loads(tool.output_schema_json))
 
         # 7. Audit + cost.
         return self._record(organization_id, tool, call_id, idempotency_key, arguments,
@@ -136,8 +179,19 @@ class ToolGateway:
             return raw
         return {k: v for k, v in raw.items() if k in allowed}
 
+    def _record_detached(self, organization_id, tool, call_id, idempotency_key, arguments,
+                         *, status, error, latency_ms) -> ToolResult:
+        """Persist an audit row without touching the request session (timeout path)."""
+        bind = self._db.get_bind()
+        with Session(bind=bind, expire_on_commit=False) as audit_db:
+            set_tenant_context(audit_db, organization_id)
+            return self._record(organization_id, tool, call_id, idempotency_key, arguments,
+                                status=status, output=None, error=error, latency_ms=latency_ms,
+                                cost=0.0, db=audit_db)
+
     def _record(self, organization_id, tool, call_id, idempotency_key, arguments,
-                *, status, output, error, latency_ms, cost) -> ToolResult:
+                *, status, output, error, latency_ms, cost, db: Session | None = None) -> ToolResult:
+        db = db or self._db
         row = ToolExecution(
             organization_id=organization_id,
             tool_id=tool.id if tool is not None else "unknown",
@@ -152,9 +206,9 @@ class ToolGateway:
         )
         # A denied call to an unknown tool has no FK target; skip persistence then.
         if tool is not None:
-            self._db.add(row)
-            self._db.commit()
-            self._db.refresh(row)
+            db.add(row)
+            db.commit()
+            db.refresh(row)
         return ToolResult(status=status, output=output, latency_ms=latency_ms,
                           cost_estimate=cost, error=error,
                           execution_id=row.id if tool is not None else None)

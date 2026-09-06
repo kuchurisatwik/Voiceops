@@ -100,3 +100,69 @@ def test_webhook_handler_pending_is_a_controlled_failure(db_session):
     gw = ToolGateway(db_session)
     res = gw.execute(organization_id="org-1", tool_name="crm_push", arguments={})
     assert res.status == "failed"  # NotImplemented → controlled failure, not a crash
+
+
+# --- Timeouts and failure containment -------------------------------------------
+
+class _SleepyHandler:
+    """A handler that overruns its deadline (stands in for a slow integration)."""
+
+    def __init__(self, seconds: float) -> None:
+        self._seconds = seconds
+
+    def execute(self, arguments, *, config, ctx):
+        import time
+        time.sleep(self._seconds)
+        return {"done": True}
+
+
+class _StagingThenFailingHandler:
+    """Stages a row on the session, then blows up — nothing of it may be committed."""
+
+    def execute(self, arguments, *, config, ctx):
+        from app.models import Appointment
+        ctx.db.add(Appointment(organization_id=ctx.organization_id, booking_id="bkg_half", date="2026-09-10",
+                               slot="9:00 AM"))
+        ctx.db.flush()
+        raise RuntimeError("integration exploded")
+
+
+def test_handler_past_its_deadline_returns_timeout_and_is_audited(db_session):
+    tool = _add_tool(db_session, "org-1", name="slow_crm", kind="webhook", input_schema={"required": []},
+                     output_schema={})
+    tool.timeout_ms = 50
+    db_session.commit()
+    gw = ToolGateway(db_session, handlers={"webhook": _SleepyHandler(0.4)})
+    res = gw.execute(organization_id="org-1", tool_name="slow_crm", arguments={"x": 1}, call_id="call-9")
+    assert res.status == "timeout" and res.error == "tool_timeout" and res.output is None
+    assert res.cost_estimate == 0.0 and res.latency_ms >= 45
+    row = db_session.query(ToolExecution).one()
+    assert row.status == "timeout" and row.error == "tool_timeout" and row.call_id == "call-9"
+    assert row.id == res.execution_id
+    # The gateway (and its session) keep working after an abandoned handler thread.
+    ok = ToolGateway(db_session, handlers={"webhook": _SleepyHandler(0.0)}).execute(
+        organization_id="org-1", tool_name="slow_crm", arguments={})
+    assert ok.status == "succeeded" and ok.output == {"done": True}
+
+
+def test_handler_within_its_deadline_succeeds(db_session):
+    _add_tool(db_session, "org-1", name="quick", kind="webhook", input_schema={"required": []}, output_schema={})
+    gw = ToolGateway(db_session, handlers={"webhook": _SleepyHandler(0.01)})
+    res = gw.execute(organization_id="org-1", tool_name="quick", arguments={})
+    assert res.status == "succeeded" and res.output == {"done": True}
+
+
+def test_handler_failure_discards_staged_rows(db_session):
+    from app.models import Appointment
+
+    _add_tool(db_session, "org-1", name="half_booking", kind="webhook", input_schema={"required": []})
+    gw = ToolGateway(db_session, handlers={"webhook": _StagingThenFailingHandler()})
+    res = gw.execute(organization_id="org-1", tool_name="half_booking", arguments={})
+    assert res.status == "failed" and res.error == "handler_error:RuntimeError"
+    assert db_session.query(Appointment).count() == 0
+    assert db_session.query(ToolExecution).filter(ToolExecution.status == "failed").count() == 1
+
+
+def test_new_tools_default_to_a_two_second_deadline(db_session):
+    tool = _add_tool(db_session, "org-1", name="defaults")
+    assert tool.timeout_ms == 2000

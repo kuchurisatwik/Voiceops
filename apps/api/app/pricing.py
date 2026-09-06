@@ -45,9 +45,11 @@ class PricingConfig:
     # fallback. Per-tenant/model overrides apply (ADR-0005).
     llm_inr_per_million_input_tokens: float = 4.0
     llm_inr_per_million_output_tokens: float = 16.0
-    # Telephony and infra are provider/region dependent; sensible local defaults.
+    # Telephony and infra are provider/region dependent. Defaults (2026-09): an Indian inbound
+    # SIP trunk minute ~INR 1.0; "infra" = LiveKit Cloud agent-session minute (~$0.01) plus the
+    # worker's own compute, ~INR 0.85 (USD 0.01 at 85 INR). Override per deployment with APP_PRICING_* or per tenant.
     telephony_inr_per_minute: float = 1.0
-    infra_inr_per_minute: float = 0.5
+    infra_inr_per_minute: float = 0.85
     tool_inr_per_invocation: float = 0.2
 
     def with_overrides(self, **overrides: float) -> PricingConfig:

@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -52,6 +52,8 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default=OrgStatus.ACTIVE.value, nullable=False)
+    # True for self-serve demo tenants: excluded from billing, purged at expiry.
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     members: Mapped[list["OrganizationMember"]] = relationship(back_populates="organization")
@@ -127,6 +129,9 @@ class AgentVersion(Base):
     model_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     voice_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     rules_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Optional conversation workflow (goal, required/optional slots, services, escalation)
+    # the runtime's conversation engine drives. NULL = no workflow configured.
+    workflow_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -321,7 +326,9 @@ class ToolDefinition(Base):
     output_schema_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # {"properties": {...}}
     enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
     high_risk: Mapped[bool] = mapped_column(default=False, nullable=False)  # requires confirmation/approval
-    timeout_ms: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    # Handler deadline enforced by the gateway (status "timeout" past it). 2 s is a realistic
+    # default for a calendar/CRM round trip; the historical 300 ms default only suited mocks.
+    timeout_ms: Mapped[int] = mapped_column(Integer, default=2000, nullable=False)
     cost_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)     # per-invocation cost (cost_policy)
     config_json: Mapped[str | None] = mapped_column(Text, nullable=True)     # handler config (e.g. webhook url ref)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -344,6 +351,77 @@ class ToolExecution(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_estimate: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class RequestStatus(StrEnum):
+    NEW = "new"
+    DONE = "done"
+
+
+class CustomerRequest(Base):
+    """Something a caller asked for, recorded by the ``record`` tool (tenant-scoped).
+
+    A job whose action tool is a ``record`` tool writes what it collected here instead of calling
+    the tenant's system: an order, a ticket, a lead, a callback. ``reference`` is the short id the
+    agent reads back (unique per organization); ``details_json`` holds the job's arguments as they
+    were collected. ``call_id``/``agent_id`` are informational (no FK: the call row can arrive
+    after the tool ran and a tool dry-run has no call).
+    """
+
+    __tablename__ = "requests"
+    __table_args__ = (UniqueConstraint("organization_id", "reference", name="uq_request_org_reference"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reference: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="request", nullable=False)
+    summary: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    contact: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    details_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default=RequestStatus.NEW.value, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class AppointmentStatus(StrEnum):
+    BOOKED = "booked"
+    RESCHEDULED = "rescheduled"
+    CANCELLED = "cancelled"
+
+
+class Appointment(Base):
+    """A real booking made through the calendar tools (tenant-scoped).
+
+    The calendar handlers read and write this table so availability reflects what
+    was actually booked: a slot taken on one call is refused on the next. ``booking_id``
+    is the short, speakable id read out to the caller (unique per organization);
+    ``call_id`` links the booking to the call that made it (no FK: the call row may
+    arrive after the tool ran, and tool dry-runs have no call at all).
+    """
+
+    __tablename__ = "appointments"
+    __table_args__ = (UniqueConstraint("organization_id", "booking_id", name="uq_appointment_org_booking"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=False
+    )
+    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    booking_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    date: Mapped[str] = mapped_column(String(32), index=True, nullable=False)  # YYYY-MM-DD
+    slot: Mapped[str] = mapped_column(String(32), nullable=False)  # e.g. "4:30 PM"
+    service: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    patient_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    patient_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=AppointmentStatus.BOOKED.value, nullable=False
+    )  # booked | rescheduled | cancelled
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
 class Goal(Base):
@@ -387,6 +465,11 @@ class KnowledgeBase(Base):
     )
     agent_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("agents.id"), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # embed_provider/embed_dim: records which embedding provider (and vector dim) embedded
+    # this KB's chunks so retrieval can rebuild the identical provider. Nullable — legacy
+    # KBs fall back to the default embedding provider.
+    embed_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    embed_dim: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -410,6 +493,8 @@ class Document(Base):
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     source: Mapped[str | None] = mapped_column(String(300), nullable=True)  # upload | url | text
     language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # category: content type tag (hours, services, pricing, …) — see app.js DOC_TEMPLATES
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default=DocumentStatus.PENDING.value, nullable=False)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -536,4 +621,47 @@ class Invoice(Base):
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default=InvoiceStatus.ISSUED.value, nullable=False)
     line_items_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+# --- Instant demos (instant-demo-call-setup) ----------------------------------
+
+
+class DemoSessionStatus(StrEnum):
+    PROVISIONING = "provisioning"
+    READY = "ready"
+    FAILED = "failed"
+    EXPIRED = "expired"
+    CLAIMED = "claimed"
+    DELETED = "deleted"
+
+
+class DemoSession(Base):
+    """Lifecycle record for one self-serve demo: the opaque handle a guest holds.
+
+    The demo's agent / knowledge base / documents live in the normal tenant tables
+    under the demo's own organization (``Organization.is_demo``). The foreign keys
+    are nullable because they are cleared when that organization is purged.
+    """
+
+    __tablename__ = "demo_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id"), index=True, nullable=True
+    )
+    agent_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("agents.id"), nullable=True)
+    knowledge_base_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("knowledge_bases.id"), nullable=True
+    )
+    business_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), default=DemoSessionStatus.PROVISIONING.value, nullable=False
+    )
+    contact_email: Mapped[str | None] = mapped_column(String(320), index=True, nullable=True)
+    source_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # NULL once the demo is claimed as a real workspace (expiry cancelled).
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import billing
 from app.audit import record_audit
 from app.db import get_db
-from app.deps import Principal, get_principal, require_role
+from app.deps import Principal, require_role
 from app.models import Invoice
 from app.plans import list_plans
 from app.schemas import (
@@ -25,18 +25,20 @@ from app.schemas import (
 
 router = APIRouter(prefix="/v1/billing", tags=["billing"])
 
-_MANAGE = ("owner", "admin")
+# Access-control matrix: billing is owner-only; admins may look but not change.
+_READ = ("owner", "admin")
+_MANAGE = ("owner",)
 
 
 @router.get("/plans", response_model=list[PlanOut])
-def get_plans(_: Principal = Depends(get_principal)) -> list[PlanOut]:
+def get_plans(_: Principal = Depends(require_role(*_READ))) -> list[PlanOut]:
     """The plan catalog (configuration, ADR-0005-style)."""
     return [PlanOut(**p.__dict__) for p in list_plans()]
 
 
 @router.get("/subscription", response_model=SubscriptionOut)
 def get_subscription(
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(require_role(*_READ)),
     db: Session = Depends(get_db),
 ):
     sub = billing.get_or_create_subscription(db, principal.organization_id)
@@ -67,7 +69,7 @@ def update_subscription(
 
 @router.get("/usage", response_model=UsageSummaryOut)
 def get_usage(
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(require_role(*_READ)),
     db: Session = Depends(get_db),
 ) -> UsageSummaryOut:
     return UsageSummaryOut(**billing.current_period_usage(db, principal.organization_id))
@@ -75,7 +77,7 @@ def get_usage(
 
 @router.get("/invoices", response_model=list[InvoiceOut])
 def list_invoices(
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(require_role(*_READ)),
     db: Session = Depends(get_db),
 ) -> list[Invoice]:
     return (

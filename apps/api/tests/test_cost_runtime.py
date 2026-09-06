@@ -39,7 +39,7 @@ def test_llm_token_costs():
 def test_telephony_infra_tool_costs():
     calc = ProviderCostCalculator()
     assert _close(calc.telephony_cost(3), 3.0)   # 1.0 INR/min default
-    assert _close(calc.infra_cost(3), 1.5)       # 0.5 INR/min default
+    assert _close(calc.infra_cost(3), 2.55)      # 0.85 INR/min default (LiveKit Cloud agent minute + compute)
     assert _close(calc.tool_cost(1), 0.2)
 
 

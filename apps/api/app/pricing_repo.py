@@ -31,6 +31,17 @@ def _effective(query, now: datetime):
     )
 
 
+def default_pricing() -> PricingConfig:
+    """Built-in defaults with any APP_PRICING_* environment overrides applied."""
+    from app.config import get_settings
+
+    try:
+        overrides = get_settings().pricing_overrides()
+    except Exception:  # noqa: BLE001 - settings must never break pricing
+        overrides = {}
+    return DEFAULT_PRICING.with_overrides(**overrides) if overrides else DEFAULT_PRICING
+
+
 def load_pricing(db: Session, organization_id: str | None, *, now: datetime | None = None) -> PricingConfig:
     """Return the effective PricingConfig for ``organization_id``.
 
@@ -67,7 +78,7 @@ def load_pricing(db: Session, organization_id: str | None, *, now: datetime | No
     if default_row is not None:
         return PricingConfig.from_dict(json.loads(default_row.pricing_json))
 
-    return DEFAULT_PRICING
+    return default_pricing()
 
 
 def save_pricing(

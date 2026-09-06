@@ -1,10 +1,12 @@
 """VoiceOps control-plane API application factory."""
+import mimetypes
 import pathlib
 import time
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Query, Request, status
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -14,15 +16,19 @@ from app.observability import metrics
 from app.routers import (
     agents,
     analytics,
+    audit,
     auth,
     billing,
     calls,
     compliance,
+    demo,
     events,
     goals,
     knowledge,
     members,
     phone_numbers,
+    requests,
+    roles,
     tools,
 )
 from app.storage import LocalSignedUrlProvider
@@ -47,15 +53,31 @@ _CSP_STRICT = "default-src 'none'; frame-ancestors 'none'"
 # Functional CSP for served HTML/JS surfaces (the operator console at /app and the
 # API docs). Allows same-origin assets/fetch, the Tailwind Play CDN (needs
 # unsafe-eval) and Swagger's CDN, inline config/styles, and Google Fonts.
-_CSP_WEB = (
-    "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
-    "font-src 'self' https://fonts.gstatic.com data:; "
-    "img-src 'self' data: https:; "
-    "connect-src 'self'; "
-    "frame-ancestors 'none'"
-)
+def build_web_csp(livekit_url: str | None = None) -> str:
+    """Web CSP; when LiveKit is configured, the browser demo call may reach that one host.
+
+    The livekit-client bundle is loaded from the already-allowed jsdelivr origin (pinned
+    version), so ``script-src`` does not change. Only ``connect-src`` widens, and only to
+    the configured LiveKit host (wss for signalling, https for its validation endpoint).
+    """
+    connect = ["'self'"]
+    if livekit_url:
+        host = urlparse(livekit_url).netloc or livekit_url.strip()
+        if host:
+            connect += [f"wss://{host}", f"https://{host}"]
+    return (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: https:; "
+        "media-src 'self' blob: data:; "
+        "connect-src " + " ".join(connect) + "; "
+        "frame-ancestors 'none'"
+    )
+
+
+_CSP_WEB = build_web_csp()
 _WEB_PATH_PREFIXES = ("/app", "/docs", "/redoc", "/openapi.json")
 
 
@@ -74,7 +96,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         # HTML/JS surfaces need a functional policy; everything else stays strict.
         is_web = request.url.path.startswith(_WEB_PATH_PREFIXES)
         response.headers.setdefault(
-            "Content-Security-Policy", _CSP_WEB if is_web else _CSP_STRICT
+            "Content-Security-Policy",
+            build_web_csp(get_settings().livekit_url) if is_web else _CSP_STRICT,
         )
         return response
 
@@ -138,12 +161,25 @@ def create_app() -> FastAPI:
     def download_recording(
         key: str = Query(...), expires: int = Query(...), sig: str = Query(...)
     ):
-        """Verify a signed recording URL. In Phase 1 this returns a placeholder;
-        Phase 1.5 streams bytes from the private, KMS-encrypted object store."""
+        """Serve a recording via a short-TTL signed URL (local dev provider).
+
+        The HMAC signature is verified first, then the file is streamed from the
+        local recordings directory. A missing file returns 404 (graceful) so the
+        UI shows "not available" instead of erroring. Production swaps in a
+        private, KMS-encrypted object store behind the same signed-URL interface.
+        """
         provider = LocalSignedUrlProvider(settings.recording_url_secret, settings.public_base_url)
         if not provider.verify(key, expires, sig):
             return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": "Invalid or expired URL"})
-        return {"status": "ok", "storage_key": key, "note": "byte streaming lands in Phase 1.5"}
+        base = pathlib.Path(settings.recordings_dir).resolve()
+        target = (base / key).resolve()
+        # Path-traversal guard: the resolved target must stay inside the base dir.
+        if target != base and base not in target.parents:
+            return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": "Invalid key"})
+        if not target.is_file():
+            return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": "Recording not available"})
+        media_type = mimetypes.guess_type(target.name)[0] or "audio/ogg"
+        return FileResponse(str(target), media_type=media_type, filename=target.name)
 
     app.include_router(auth.router)
     app.include_router(agents.router)
@@ -152,11 +188,16 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(tools.router)
     app.include_router(goals.router)
+    app.include_router(roles.router)
+    app.include_router(requests.router)
     app.include_router(knowledge.router)
     app.include_router(analytics.router)
     app.include_router(billing.router)
     app.include_router(compliance.router)
     app.include_router(members.router)
+    app.include_router(audit.router)
+    if settings.demo_enabled:
+        app.include_router(demo.router)  # public self-serve demo (no auth)
 
     # Same-origin operator console (Stitch-designed SPA). html=True serves
     # index.html at /app/; hash routing handles deep links client-side.

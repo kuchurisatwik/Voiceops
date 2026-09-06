@@ -73,14 +73,9 @@ def get_principal(
     return Principal(user_id=user_id, organization_id=organization_id, role=membership.role)
 
 
-# Role hierarchy for RBAC checks (higher number = more privilege).
-_ROLE_RANK = {
-    "viewer": 0,
-    "analyst": 1,
-    "agent_manager": 2,
-    "admin": 3,
-    "owner": 4,
-}
+# Role hierarchy for RBAC checks (higher number = more privilege). Shared with the
+# member-management rules in app.rbac so both sides agree on the ordering.
+from app.rbac import ROLE_RANK as _ROLE_RANK  # noqa: E402
 
 
 def require_role(*allowed: str):

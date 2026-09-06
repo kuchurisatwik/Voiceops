@@ -12,7 +12,8 @@ import re
 from sqlalchemy.orm import Session
 
 from app.knowledge.embeddings import EmbeddingProvider, default_embedding_provider
-from app.models import Document, DocumentChunk, DocumentStatus
+from app.knowledge.retrieve import invalidate_cache
+from app.models import Document, DocumentChunk, DocumentStatus, KnowledgeBase
 
 _MAX_CHUNK_CHARS = 500
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?।])\s+")
@@ -50,14 +51,49 @@ def ingest_document(
 ) -> Document:
     """Extract→clean→chunk→embed→store for one document; updates its status.
 
-    Idempotent-ish: re-ingesting replaces the document's existing chunks.
+    Idempotent-ish: re-ingesting replaces the document's existing chunks. Any cached
+    retrieval results for the knowledge base are dropped so the next query sees the
+    new content.
     """
     embedder = embedder or default_embedding_provider()
     document.status = DocumentStatus.INDEXING.value
     document.error = None
     db.flush()
+    invalidate_cache(document.organization_id, document.knowledge_base_id)
 
     try:
+        # Bind the embedding provider to the knowledge base. A KB is embedded by
+        # exactly ONE provider so retrieval can rebuild the identical provider and
+        # the query vector always matches the stored chunk vectors (eliminates the
+        # ingest/retrieve drift that silently returned empty lookups). This runs
+        # BEFORE the destructive delete below so a provider conflict never removes
+        # the document's existing chunks.
+        kb = (
+            db.query(KnowledgeBase)
+            .filter(
+                KnowledgeBase.id == document.knowledge_base_id,
+                KnowledgeBase.organization_id == document.organization_id,
+            )
+            .first()
+        )
+        if kb is not None:
+            if kb.embed_provider is None:
+                # First ingest into this KB: record the source of truth.
+                kb.embed_provider = embedder.name
+                kb.embed_dim = embedder.dim
+            elif (kb.embed_provider, kb.embed_dim) != (embedder.name, embedder.dim):
+                # The KB was already embedded by a different provider. Mixing
+                # providers would corrupt retrieval, so fail this document loudly
+                # (SAFE option) instead of silently writing incompatible chunks.
+                document.status = DocumentStatus.ERROR.value
+                document.error = (
+                    "embed_provider_mismatch: "
+                    f"kb=<{kb.embed_provider}/{kb.embed_dim}> "
+                    f"chunk=<{embedder.name}/{embedder.dim}>"
+                )
+                db.commit()
+                return document
+
         # Replace any previous chunks for this document (re-index).
         db.query(DocumentChunk).filter(DocumentChunk.document_id == document.id).delete()
 

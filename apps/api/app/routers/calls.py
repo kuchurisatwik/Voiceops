@@ -90,6 +90,48 @@ def list_call_events(
     )
 
 
+@router.get("/{call_id}/turns")
+def call_turn_timing(
+    call_id: str,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Turn-by-turn response timing for a call plus the runtime configuration it ran with."""
+    from app.latency_metrics import call_turns
+    _get_owned_call(db, principal, call_id)
+    return call_turns(db, principal.organization_id, call_id)
+
+
+@router.get("/{call_id}/cost")
+def call_cost_breakdown(
+    call_id: str,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Where a call's cost estimate comes from: component costs, billed quantities and the rates."""
+    import json as _json
+
+    from app.services.call_service import cost_breakdown
+
+    call = _get_owned_call(db, principal, call_id)
+    ended = (
+        db.query(CallEvent)
+        .filter(CallEvent.call_id == call_id, CallEvent.event_type == "call.ended")
+        .order_by(CallEvent.created_at.asc(), CallEvent.id.asc())
+        .first()
+    )
+    usage = {}
+    if ended is not None:
+        try:
+            usage = (_json.loads(ended.payload_json or "{}") or {}).get("usage") or {}
+        except (TypeError, ValueError):
+            usage = {}
+    if not usage:
+        return {"call_id": call_id, "total_inr": call.cost_estimate, "per_minute_inr": None,
+                "components": {}, "quantities": {}, "rates": {}, "note": "No usage was reported for this call."}
+    return {"call_id": call_id, **cost_breakdown(db, principal.organization_id, usage, call_id)}
+
+
 @router.get("/{call_id}/memories", response_model=list[MemoryOut])
 def list_call_memories(
     call_id: str,

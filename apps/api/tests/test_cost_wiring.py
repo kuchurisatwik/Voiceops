@@ -64,7 +64,7 @@ def test_cost_estimate_derived_from_usage_default_rates(client):
     call = client.get(f"/v1/calls/{call_id}", headers=auth_header(a["access_token"])).json()
     # Default telephony 1.0/min + infra 0.5/min: 3.0 + 1.5(stt) + 4.5(tts)
     # + 0.09(llm in) + 0.02(llm out) + 0.2(tool) + 0.5(infra) ≈ 9.81
-    assert 9.7 < call["cost_estimate"] < 9.9
+    assert 10.0 < call["cost_estimate"] < 10.15  # 3 min telephony + 1 min platform at 0.85 + STT/TTS/LLM/tool
 
 
 def test_per_tenant_rate_override_changes_derived_cost(client):
@@ -86,7 +86,7 @@ def test_per_tenant_rate_override_changes_derived_cost(client):
 
     call = client.get(f"/v1/calls/{call_id}", headers=auth_header(a["access_token"])).json()
     # With STT at 0, total drops by the 1.5 STT component → ≈ 8.31.
-    assert 8.2 < call["cost_estimate"] < 8.4
+    assert 8.5 < call["cost_estimate"] < 8.65  # the same call with the tenant's free STT rate
 
 
 def test_fallback_to_runtime_estimate_when_no_usage(client):

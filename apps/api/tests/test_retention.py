@@ -52,7 +52,7 @@ def test_run_retention_reports_counts(db_session):
                               created_at=now - timedelta(days=400)))
     db_session.flush()
     result = run_retention(db_session, now)
-    assert result == {"recordings_deleted": 1, "transcripts_deleted": 1}
+    assert result == {"recordings_deleted": 1, "transcripts_deleted": 1, "demos_purged": 0}
 
 
 def test_delete_customer_data_is_tenant_scoped(db_session):
@@ -98,7 +98,7 @@ def test_owner_can_run_retention_and_delete_customer(client):
 
     run = client.post("/v1/compliance/retention/run", headers=hdr)
     assert run.status_code == 200
-    assert set(run.json().keys()) == {"recordings_deleted", "transcripts_deleted"}
+    assert set(run.json().keys()) == {"recordings_deleted", "transcripts_deleted", "demos_purged"}
 
     dele = client.delete(f"/v1/compliance/customers/{uuid.uuid4()}/data", headers=hdr)
     assert dele.status_code == 200

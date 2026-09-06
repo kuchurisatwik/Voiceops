@@ -48,10 +48,45 @@ class Settings(BaseSettings):
     recording_retention_days: int = 90
     # Public base URL used when minting signed recording URLs.
     public_base_url: str = "http://localhost:8000"
+    # Local directory recordings are written to + served from (dev/test). The
+    # storage_key is resolved under this dir. Production uses object storage.
+    recordings_dir: str = "recordings"
     # Optional Redis/Valkey URL for shared state (rate limits, replay cache,
     # toll-fraud counters). When unset, in-process backends are used — correct
     # for a single instance and tests; production sets this for multi-instance.
     redis_url: str | None = None
+
+    # --- Provider rate card (INR) used when no tenant/platform pricing row exists ------------
+    # Set these from the actual invoices (Sarvam usage page, LiveKit Cloud, telephony provider);
+    # the cost shown per call and per minute is only as accurate as these numbers.
+    pricing_stt_inr_per_hour: float | None = None
+    pricing_tts_inr_per_10k_chars: float | None = None
+    pricing_llm_inr_per_million_input_tokens: float | None = None
+    pricing_llm_inr_per_million_output_tokens: float | None = None
+    pricing_telephony_inr_per_minute: float | None = None
+    pricing_infra_inr_per_minute: float | None = None
+    pricing_tool_inr_per_invocation: float | None = None
+
+    def pricing_overrides(self) -> dict[str, float]:
+        """The APP_PRICING_* values that are set, keyed like PricingConfig fields."""
+        prefix = "pricing_"
+        return {name[len(prefix):]: float(value) for name, value in self.model_dump().items()
+                if name.startswith(prefix) and value is not None}
+
+    # --- Instant demo (public, unauthenticated) -----------------------------
+    # Master switch for the self-serve demo endpoints + #/demo page.
+    demo_enabled: bool = True
+    demo_max_per_ip_per_hour: int = 5      # Req 7.1
+    demo_ttl_hours: int = 24               # Req 9.1
+    demo_max_call_seconds: int = 300       # Req 9.2
+    demo_token_ttl_seconds: int = 300      # LiveKit access-token lifetime
+    demo_agent_name: str = "voiceops-inbound"  # must match WorkerOptions(agent_name=...)
+    demo_room_empty_timeout_seconds: int = 90
+    # LiveKit server credentials. The control plane needs them ONLY to mint
+    # room-scoped browser tokens for demo calls; unset = console-mode fallback.
+    livekit_url: str | None = None
+    livekit_api_key: str | None = None
+    livekit_api_secret: str | None = None
 
     @property
     def is_production_like(self) -> bool:

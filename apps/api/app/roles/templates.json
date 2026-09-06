@@ -1,0 +1,322 @@
+[
+  {
+    "key": "order_taking",
+    "label": "Take an order",
+    "summary": "Collects the items, quantity, payment method and delivery address, confirms them, then places the order in your system.",
+    "good_for": "Restaurants, pharmacies, retail counters",
+    "tool": {
+      "name": "create_order",
+      "kind": "webhook",
+      "label": "Order system",
+      "response_map": "order_id",
+      "expects": "A JSON object, for example {\"order_id\": \"A17\", \"eta_min\": 40}. The value of this field is what the agent reads back as the order number.",
+      "sample_response": {
+        "order_id": "A17",
+        "eta_min": 40
+      }
+    },
+    "goal": {
+      "name": "take_order",
+      "intents": [
+        "order",
+        "place an order",
+        "delivery",
+        "ऑर्डर",
+        "ఆర్డర్"
+      ],
+      "slots": [
+        {
+          "name": "items",
+          "type": "text",
+          "question": {
+            "en-IN": "What would you like to order?",
+            "hi-IN": "आप क्या ऑर्डर करना चाहेंगे?",
+            "te-IN": "మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?"
+          }
+        },
+        {
+          "name": "quantity",
+          "type": "number",
+          "question": {
+            "en-IN": "How many?",
+            "hi-IN": "कितने?",
+            "te-IN": "ఎన్ని?"
+          }
+        },
+        {
+          "name": "payment",
+          "type": "choice",
+          "options": {
+            "cash": [
+              "cash",
+              "नकद",
+              "క్యాష్"
+            ],
+            "UPI": [
+              "upi",
+              "gpay",
+              "phonepe",
+              "paytm"
+            ],
+            "card": [
+              "card",
+              "कार्ड",
+              "కార్డ్"
+            ]
+          },
+          "question": {
+            "en-IN": "Cash, UPI or card?",
+            "hi-IN": "नकद, UPI या कार्ड?",
+            "te-IN": "క్యాష్, UPI లేదా కార్డ్?"
+          }
+        },
+        {
+          "name": "address",
+          "type": "address",
+          "question": {
+            "en-IN": "Where should we deliver?",
+            "hi-IN": "डिलीवरी कहाँ करनी है?",
+            "te-IN": "ఎక్కడికి డెలివరీ చేయాలి?"
+          }
+        },
+        {
+          "name": "phone",
+          "type": "phone"
+        }
+      ],
+      "confirm": {
+        "en-IN": "So that's {quantity} {items} to {address}, paying by {payment}. Shall I place the order?",
+        "hi-IN": "तो {quantity} {items}, {address} पर, {payment} से भुगतान। ऑर्डर कर दूँ?",
+        "te-IN": "అయితే {quantity} {items}, {address}కి, {payment} ద్వారా చెల్లింపు. ఆర్డర్ చేయమంటారా?"
+      },
+      "action": {
+        "tool": "create_order",
+        "args": {
+          "items": "{items}",
+          "quantity": "{quantity}",
+          "payment": "{payment}",
+          "address": "{address}",
+          "phone": "{phone}"
+        }
+      },
+      "success": {
+        "en-IN": "Done, your order is placed. Your order number is {reference}. It should reach you in about {eta_min} minutes.",
+        "hi-IN": "हो गया, आपका ऑर्डर लग गया है। आपका ऑर्डर नंबर {reference} है। यह लगभग {eta_min} मिनट में पहुँच जाएगा।",
+        "te-IN": "అయిపోయింది, మీ ఆర్డర్ నమోదైంది. మీ ఆర్డర్ నంబర్ {reference}. సుమారు {eta_min} నిమిషాల్లో వస్తుంది."
+      }
+    },
+    "record_kind": "order"
+  },
+  {
+    "key": "order_status",
+    "label": "Check order status",
+    "summary": "Looks up the caller's most recent order by phone number and reads back its status. Nothing is written, so there is no confirmation step.",
+    "good_for": "Anyone who delivers or repairs something",
+    "tool": {
+      "name": "order_status",
+      "kind": "webhook",
+      "label": "Order lookup",
+      "response_map": "status",
+      "expects": "A JSON object, for example {\"order_id\": \"A17\", \"status\": \"out for delivery\", \"eta_min\": 20}. The value of this field is what the agent reads back as the status.",
+      "sample_response": {
+        "order_id": "A17",
+        "status": "out for delivery",
+        "eta_min": 20
+      }
+    },
+    "goal": {
+      "name": "order_status",
+      "intents": [
+        "where is my order",
+        "order status",
+        "track my order",
+        "delivery status",
+        "मेरा ऑर्डर कहाँ",
+        "ऑर्डर स्टेटस",
+        "ఆర్డర్ ఎక్కడ",
+        "ఆర్డర్ స్టేటస్"
+      ],
+      "confirm_before_action": false,
+      "slots": [
+        {
+          "name": "phone",
+          "type": "phone",
+          "question": {
+            "en-IN": "Which phone number was the order placed with?",
+            "hi-IN": "ऑर्डर किस फ़ोन नंबर से किया गया था?",
+            "te-IN": "ఏ ఫోన్ నంబర్‌తో ఆర్డర్ చేశారు?"
+          }
+        }
+      ],
+      "action": {
+        "tool": "order_status",
+        "args": {
+          "phone": "{phone}"
+        }
+      },
+      "success": {
+        "en-IN": "Your order is {status}. It should arrive in about {eta_min} minutes.",
+        "hi-IN": "आपका ऑर्डर {status} है। यह लगभग {eta_min} मिनट में पहुँचेगा।",
+        "te-IN": "మీ ఆర్డర్ {status}. సుమారు {eta_min} నిమిషాల్లో వస్తుంది."
+      }
+    },
+    "needs_integration": true
+  },
+  {
+    "key": "lead_capture",
+    "label": "Capture a lead",
+    "summary": "Takes the caller's name, number and what they are interested in, and files it in your CRM. No confirmation step, so the call stays short.",
+    "good_for": "Sales lines, clinics, coaching centres, real estate",
+    "tool": {
+      "name": "create_lead",
+      "kind": "webhook",
+      "label": "CRM",
+      "response_map": "lead_id",
+      "expects": "A JSON object, for example {\"lead_id\": \"L-204\"}. The value of this field is what the agent reads back as the reference.",
+      "sample_response": {
+        "lead_id": "L-204"
+      }
+    },
+    "goal": {
+      "name": "capture_lead",
+      "intents": [
+        "interested in",
+        "enquiry",
+        "enquire",
+        "price list",
+        "quotation",
+        "जानकारी चाहिए",
+        "पूछताछ",
+        "వివరాలు కావాలి",
+        "ఎంక్వైరీ"
+      ],
+      "confirm_before_action": false,
+      "slots": [
+        {
+          "name": "interest",
+          "type": "text",
+          "question": {
+            "en-IN": "What are you interested in?",
+            "hi-IN": "आपको किस चीज़ में दिलचस्पी है?",
+            "te-IN": "మీకు దేని గురించి ఆసక్తి ఉంది?"
+          }
+        },
+        {
+          "name": "customer_name",
+          "type": "name"
+        },
+        {
+          "name": "phone",
+          "type": "phone"
+        }
+      ],
+      "action": {
+        "tool": "create_lead",
+        "args": {
+          "name": "{customer_name}",
+          "phone": "{phone}",
+          "interest": "{interest}"
+        }
+      },
+      "success": {
+        "en-IN": "Thank you {customer_name}. Someone from the team will call you on {phone} shortly.",
+        "hi-IN": "धन्यवाद {customer_name}। टीम से कोई आपको {phone} पर जल्द कॉल करेगा।",
+        "te-IN": "ధన్యవాదాలు {customer_name}. టీమ్ నుంచి ఎవరైనా త్వరలో {phone}కి కాల్ చేస్తారు."
+      }
+    },
+    "record_kind": "lead"
+  },
+  {
+    "key": "support_ticket",
+    "label": "Raise a support ticket",
+    "summary": "Takes the problem, how urgent it is and a contact number, reads it back, then raises a ticket in your helpdesk.",
+    "good_for": "Service centres, software support, facility management",
+    "tool": {
+      "name": "create_ticket",
+      "kind": "webhook",
+      "label": "Helpdesk",
+      "response_map": "ticket_id",
+      "expects": "A JSON object, for example {\"ticket_id\": \"T-881\"}. The value of this field is what the agent reads back as the ticket number.",
+      "sample_response": {
+        "ticket_id": "T-881"
+      }
+    },
+    "goal": {
+      "name": "support_ticket",
+      "intents": [
+        "complaint",
+        "not working",
+        "problem",
+        "issue",
+        "broken",
+        "damaged",
+        "शिकायत",
+        "समस्या",
+        "खराब",
+        "ఫిర్యాదు",
+        "సమస్య",
+        "పని చేయడం లేదు"
+      ],
+      "slots": [
+        {
+          "name": "issue",
+          "type": "text",
+          "question": {
+            "en-IN": "What seems to be the problem?",
+            "hi-IN": "क्या दिक्कत हो रही है?",
+            "te-IN": "ఏం సమస్య వస్తోంది?"
+          }
+        },
+        {
+          "name": "priority",
+          "type": "choice",
+          "options": {
+            "urgent": [
+              "urgent",
+              "emergency",
+              "immediately",
+              "जल्दी",
+              "तुरंत",
+              "అర్జెంట్"
+            ],
+            "normal": [
+              "normal",
+              "no hurry",
+              "anytime",
+              "सामान्य",
+              "మామూలు"
+            ]
+          },
+          "question": {
+            "en-IN": "Is this urgent, or can it wait a day?",
+            "hi-IN": "यह जल्दी चाहिए या एक दिन रुक सकता है?",
+            "te-IN": "ఇది అర్జెంటా, లేదా ఒక రోజు ఆగవచ్చా?"
+          }
+        },
+        {
+          "name": "phone",
+          "type": "phone"
+        }
+      ],
+      "confirm": {
+        "en-IN": "Let me confirm: {issue}, marked {priority}. Shall I raise the ticket?",
+        "hi-IN": "मैं कन्फ़र्म कर लूँ: {issue}, {priority}। टिकट बना दूँ?",
+        "te-IN": "కన్ఫర్మ్ చేస్తాను: {issue}, {priority}. టికెట్ రైజ్ చేయమంటారా?"
+      },
+      "action": {
+        "tool": "create_ticket",
+        "args": {
+          "issue": "{issue}",
+          "priority": "{priority}",
+          "phone": "{phone}"
+        }
+      },
+      "success": {
+        "en-IN": "Your ticket {reference} is raised. Our team will call you on {phone}.",
+        "hi-IN": "आपका टिकट {reference} बन गया है। हमारी टीम आपको {phone} पर कॉल करेगी।",
+        "te-IN": "మీ టికెట్ {reference} రైజ్ అయింది. మా టీమ్ {phone}కి కాల్ చేస్తుంది."
+      }
+    },
+    "record_kind": "ticket"
+  }
+]

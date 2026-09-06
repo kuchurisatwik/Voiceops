@@ -11,16 +11,29 @@ from sqlalchemy.orm import Session
 
 from app.business_metrics import agent_overview, agent_summaries, business_overview
 from app.db import get_db
-from app.deps import Principal, require_min_role
+from app.deps import Principal, get_principal
+from app.latency_metrics import latency_overview
 from app.models import Call, CallEvent
 
 router = APIRouter(prefix="/v1/analytics", tags=["analytics"])
 
 
+@router.get("/latency")
+def latency(
+    range: str = Query(default="7d", pattern="^(today|7d|30d)$"),
+    agent_id: str | None = Query(default=None, max_length=64),
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Response-latency analytics (Performance page): time to first audio vs the 1 s target,
+    where the time goes, and results per configuration, agent, model and tool."""
+    return latency_overview(db, principal.organization_id, range, agent_id=agent_id)
+
+
 @router.get("/business")
 def business(
     range: str = Query(default="7d", pattern="^(today|7d|30d)$"),
-    principal: Principal = Depends(require_min_role("analyst")),
+    principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     """Business-outcome Overview: KPIs, trends, agent health, goals, alerts.
@@ -34,7 +47,7 @@ def business(
 @router.get("/agents")
 def agents_summary(
     range: str = Query(default="30d", pattern="^(today|7d|30d)$"),
-    principal: Principal = Depends(require_min_role("analyst")),
+    principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     """Per-agent business summaries for the Agents control center (list page)."""
@@ -45,7 +58,7 @@ def agents_summary(
 def agent_detail(
     agent_id: str,
     range: str = Query(default="30d", pattern="^(today|7d|30d)$"),
-    principal: Principal = Depends(require_min_role("analyst")),
+    principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     """Full agent overview: performance, goals, recent calls, issues, readiness."""
@@ -65,7 +78,7 @@ def _percentile(values: list[float], pct: float) -> float:
 
 @router.get("/overview")
 def overview(
-    principal: Principal = Depends(require_min_role("analyst")),
+    principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     calls = db.query(Call).filter(Call.organization_id == principal.organization_id).all()
@@ -105,7 +118,7 @@ def overview(
 
 @router.get("/routing")
 def routing(
-    principal: Principal = Depends(require_min_role("analyst")),
+    principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
 ) -> dict:
     """Distribution of per-turn routing strategies and how often the LLM was skipped."""

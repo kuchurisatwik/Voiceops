@@ -11,7 +11,7 @@ from app.audit import record_audit
 from app.db import get_db
 from app.deps import Principal, get_principal, require_role
 from app.knowledge.ingest import ingest_document
-from app.knowledge.retrieve import is_knowledge_query, retrieve
+from app.knowledge.retrieve import invalidate_cache, is_knowledge_query, retrieve
 from app.models import Document, DocumentStatus, KnowledgeBase
 from app.schemas import (
     DocumentCreate,
@@ -73,6 +73,40 @@ def list_kbs(
     )
 
 
+@router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_kb(
+    kb_id: str,
+    principal: Principal = Depends(require_role(*_MANAGER)),
+    db: Session = Depends(get_db),
+) -> None:
+    """Delete a knowledge base and all its documents and chunks.
+
+    Guards: must belong to the caller's tenant (404 if not found or wrong org).
+    Cascades: deletes all documents and their chunks for this KB so no orphan
+    embeddings are left in the store. Audited.
+    """
+    kb = _get_owned_kb(db, principal, kb_id)
+
+    # Cascade-delete all chunks for this KB first (no FK cascade in SQLite).
+    from app.models import DocumentChunk  # local import avoids circular on models
+    db.query(DocumentChunk).filter(DocumentChunk.knowledge_base_id == kb_id).delete()
+
+    # Delete all documents for this KB.
+    db.query(Document).filter(
+        Document.knowledge_base_id == kb_id,
+        Document.organization_id == principal.organization_id,
+    ).delete()
+
+    db.delete(kb)
+    db.commit()
+    invalidate_cache(principal.organization_id, kb_id)
+    record_audit(
+        db, action="knowledge_base.delete", outcome="success",
+        organization_id=principal.organization_id, actor_id=principal.user_id,
+        resource_type="knowledge_base", resource_id=kb_id,
+    )
+
+
 @router.post("/{kb_id}/documents", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 def upload_document(
     kb_id: str,
@@ -87,6 +121,7 @@ def upload_document(
         title=payload.title,
         source=payload.source or "text",
         language=payload.language,
+        category=payload.category,
         status=DocumentStatus.PENDING.value,
     )
     db.add(doc)
@@ -127,6 +162,7 @@ def delete_document(
     db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
     db.delete(doc)
     db.commit()
+    invalidate_cache(principal.organization_id, kb_id)
     record_audit(
         db, action="document.delete", outcome="success",
         organization_id=principal.organization_id, actor_id=principal.user_id,

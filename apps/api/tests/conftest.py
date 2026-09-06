@@ -4,14 +4,22 @@ Tests run against an in-memory SQLite database so they need no external services
 and run fast in CI. The tenant-isolation logic is database-agnostic (it filters on
 ``organization_id`` in application code), so SQLite is a valid proving ground.
 """
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.db import Base, get_db
-from app.main import create_app
+# The suite must behave the same on every machine: a developer's local apps/api/.env may hold
+# LiveKit credentials, but the demo tests assert the "not configured" path. Environment
+# variables beat the .env file in pydantic-settings, so blank them before settings load.
+for _key in ("APP_LIVEKIT_URL", "APP_LIVEKIT_API_KEY", "APP_LIVEKIT_API_SECRET"):
+    os.environ[_key] = ""
+
+from app.db import Base, get_db  # noqa: E402  (after the environment is pinned)
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture()
@@ -35,9 +43,16 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
     app.state.session_factory = TestingSession  # exposed so tests can inspect audit logs
-    from app.ratelimit import login_limiter
+    from app.ratelimit import (
+        demo_call_limiter,
+        demo_email_limiter,
+        demo_ip_limiter,
+        login_limiter,
+        signup_limiter,
+    )
 
-    login_limiter.reset()  # isolate rate-limit state between tests
+    for limiter in (login_limiter, signup_limiter, demo_ip_limiter, demo_email_limiter, demo_call_limiter):
+        limiter.reset()  # isolate rate-limit state between tests
     with TestClient(app) as c:
         yield c
     Base.metadata.drop_all(bind=engine)

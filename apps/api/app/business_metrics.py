@@ -10,12 +10,24 @@ against the immediately preceding period of equal length for trends.
 """
 from __future__ import annotations
 
+import json
+import re
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models import Agent, Call, Goal, GoalResult
+from app.models import Agent, Call, CallEvent, Goal, GoalResult
+
+# Owners read the Overview in Indian time: "busiest hours" are bucketed in IST. A fixed
+# offset is exact (IST has no daylight saving) and needs no tz database on the host.
+IST = timezone(timedelta(hours=5, minutes=30), name="IST")
+# Goal names are free-form configuration; these patterns map them to the two things a
+# clinic owner asks about first (bookings and answered questions).
+_APPOINTMENT_GOAL = re.compile(r"appointment|booking|\bbook", re.I)
+_QUESTION_GOAL = re.compile(r"faq|question|enquir|inquir|information", re.I)
+# Tools whose successful run means "a caller is waiting for someone to call back".
+_CALLBACK_TOOLS = ("take_message", "request_callback", "callback", "leave_message")
 
 COST_TARGET_INR = 4.0     # preferred per-minute target (ADR-0003)
 COST_HARD_LIMIT_INR = 5.0  # never exceed on the fleet average
@@ -65,20 +77,98 @@ def _resolve_range(range_key: str, now: datetime | None = None) -> tuple[datetim
     return now - timedelta(days=7), end, "day"
 
 
-def _cost_per_minute(calls: list[Call]) -> float | None:
-    """Cost/min over calls with a valid (>= 1s) duration; None when not meaningful."""
+def metered_usage(db: Session, calls: list[Call]) -> dict[str, dict]:
+    """call_id -> the runtime's measured usage (from the call.ended event), for calls that have one."""
+    ids = [c.id for c in calls]
+    if not ids:
+        return {}
+    out: dict[str, dict] = {}
+    rows = (
+        db.query(CallEvent.call_id, CallEvent.payload_json)
+        .filter(CallEvent.call_id.in_(ids), CallEvent.event_type == "call.ended")
+        .order_by(CallEvent.created_at.asc(), CallEvent.id.asc())
+        .all()
+    )
+    for call_id, payload_json in rows:
+        if call_id in out:
+            continue  # the first call.ended is the authoritative one
+        try:
+            usage = (json.loads(payload_json or "{}") or {}).get("usage") or {}
+        except (TypeError, ValueError):
+            usage = {}
+        if usage and float(usage.get("telephony_minutes") or 0) > 0:
+            out[call_id] = usage
+    return out
+
+
+def _billable_minutes(call: Call, usage: dict | None) -> float:
+    """Connected minutes the providers bill: the worker's measurement when it exists.
+
+    The stored duration can span far more than the call (a room reused for several calls, or
+    a caller waiting for an agent that never joined), which made cost/min look tiny."""
+    if usage and float(usage.get("telephony_minutes") or 0) > 0:
+        return float(usage["telephony_minutes"])
+    if call.duration_ms and call.duration_ms >= MIN_BILLABLE_MS:
+        return call.duration_ms / 60000.0
+    return 0.0
+
+
+def _cost_per_minute(calls: list[Call], usage_by_id: dict[str, dict] | None = None) -> float | None:
+    """Cost/min over metered calls (measured minutes) when any exist, else over stored durations."""
+    usage_by_id = usage_by_id or {}
+    metered = [c for c in calls if c.id in usage_by_id]
+    pool = metered or calls
     total_cost = 0.0
     total_minutes = 0.0
-    for c in calls:
-        if c.duration_ms and c.duration_ms >= MIN_BILLABLE_MS:
-            total_minutes += c.duration_ms / 60000.0
+    for c in pool:
+        minutes = _billable_minutes(c, usage_by_id.get(c.id))
+        if minutes > 0:
+            total_minutes += minutes
             total_cost += c.cost_estimate or 0.0
     if total_minutes <= 0:
         return None
     return round(total_cost / total_minutes, 2)
 
 
-def _period_stats(calls: list[Call], goal_completed_ids: set[str]) -> dict:
+def spend_breakdown(db: Session, organization_id: str, calls: list[Call], usage_by_id: dict[str, dict]) -> dict:
+    """What a minute costs, by component, over the period's metered calls (priced at today's rates)."""
+    from app.cost import ProviderCostCalculator
+    from app.pricing_repo import load_pricing
+    from app.services.call_service import billable_usage
+
+    metered = [c for c in calls if c.id in usage_by_id]
+    minutes = sum(_billable_minutes(c, usage_by_id[c.id]) for c in metered)
+    if not metered or minutes <= 0:
+        return {"metered_calls": 0, "metered_minutes": 0.0, "unmetered_calls": len(calls), "per_minute": None}
+    totals = {"stt_seconds": 0.0, "tts_characters": 0, "llm_input_tokens": 0, "llm_output_tokens": 0,
+              "telephony_minutes": 0.0, "infra_minutes": 0.0, "tool_invocations": 0}
+    for c in metered:
+        acc = billable_usage(usage_by_id[c.id])
+        totals["stt_seconds"] += acc.stt_seconds
+        totals["tts_characters"] += acc.tts_characters
+        totals["llm_input_tokens"] += acc.llm_input_tokens
+        totals["llm_output_tokens"] += acc.llm_output_tokens
+        totals["telephony_minutes"] += acc.telephony_minutes
+        totals["infra_minutes"] += acc.infra_minutes
+        totals["tool_invocations"] += acc.tool_invocations
+    calc = ProviderCostCalculator(load_pricing(db, organization_id))
+    comp = {
+        "telephony": calc.telephony_cost(totals["telephony_minutes"]),
+        "speech": calc.stt_cost(totals["stt_seconds"]) + calc.tts_cost(totals["tts_characters"]),
+        "model": calc.llm_input_cost(totals["llm_input_tokens"]) + calc.llm_output_cost(totals["llm_output_tokens"]),
+        "tools": calc.tool_cost(totals["tool_invocations"]),
+        "platform": calc.infra_cost(totals["infra_minutes"]),
+    }
+    return {
+        "metered_calls": len(metered),
+        "metered_minutes": round(minutes, 1),
+        "unmetered_calls": len(calls) - len(metered),
+        "per_minute": {k: round(v / minutes, 2) for k, v in comp.items()},
+        "excluding_telephony_per_minute": round(sum(v for k, v in comp.items() if k != "telephony") / minutes, 2),
+    }
+
+
+def _period_stats(calls: list[Call], goal_completed_ids: set[str], usage_by_id: dict[str, dict] | None = None) -> dict:
     """Scalar KPIs for a set of calls (used for both current and previous periods)."""
     n = len(calls)
     buckets: dict[str, int] = defaultdict(int)
@@ -94,7 +184,7 @@ def _period_stats(calls: list[Call], goal_completed_ids: set[str]) -> dict:
     transfers = buckets[OUTCOME_TRANSFER]
     completed_goals = sum(1 for c in calls if c.id in goal_completed_ids)
 
-    cpm = _cost_per_minute(calls)
+    cpm = _cost_per_minute(calls, usage_by_id)
     return {
         "calls_handled": n,
         "successful_calls": successful,
@@ -276,11 +366,105 @@ def _recent_calls(calls: list[Call], agents: dict[str, Agent], goal_name_by_call
             "agent": agent.name if agent else "-",
             "goal": goal_name_by_call.get(c.id, "-"),
             "outcome": classify_outcome(c),
+            "language": c.language,
             "duration_ms": c.duration_ms,
             "cost": c.cost_estimate if cpm_ok else None,
             "time": _aware(c.created_at).isoformat(),
         })
     return out
+
+
+def _language_mix(calls: list[Call]) -> list[dict]:
+    """Calls per caller language, most common first (owner-facing labels)."""
+    counts: dict[str, int] = defaultdict(int)
+    for c in calls:
+        counts[c.language or "unknown"] += 1
+    total = sum(counts.values())
+    rows = []
+    for code, n in counts.items():
+        label = "Not detected" if code == "unknown" else _LANG_NAMES.get(code, code)
+        rows.append({"code": code, "label": label, "calls": n,
+                     "pct": round(n / total * 100, 1) if total else 0.0})
+    rows.sort(key=lambda r: (-r["calls"], r["label"]))
+    return rows
+
+
+def _hourly_profile(calls: list[Call]) -> list[int]:
+    """Calls started in each hour of the day (0-23), Indian Standard Time."""
+    hours = [0] * 24
+    for c in calls:
+        hours[_aware(c.started_at or c.created_at).astimezone(IST).hour] += 1
+    return hours
+
+
+def _business_summary(db: Session, org: str, calls: list[Call], goals: list[dict], outcomes: dict) -> dict:
+    """The plain-language counts an owner asks about: bookings, questions, callbacks, failures."""
+    appt_total = appt_done = q_total = q_done = 0
+    for g in goals:
+        name = g["name"] or ""
+        if _APPOINTMENT_GOAL.search(name):
+            appt_total += g["total"]
+            appt_done += g["completed"]
+        elif _QUESTION_GOAL.search(name):
+            q_total += g["total"]
+            q_done += g["completed"]
+    callbacks = 0
+    ids = {c.id for c in calls}
+    if ids:
+        from app.models import ToolDefinition, ToolExecution
+        callbacks = (
+            db.query(ToolExecution)
+            .join(ToolDefinition, ToolDefinition.id == ToolExecution.tool_id)
+            .filter(ToolExecution.organization_id == org, ToolExecution.call_id.in_(ids),
+                    ToolExecution.status == "succeeded", ToolDefinition.name.in_(_CALLBACK_TOOLS))
+            .count()
+        )
+    return {
+        "appointments_booked": appt_done,
+        "appointments_requested": appt_total,
+        "questions_answered": q_done,
+        "questions_asked": q_total,
+        "callbacks_requested": callbacks,
+        "failed_calls": outcomes.get(OUTCOME_FAILED, 0),
+        "abandoned_calls": outcomes.get(OUTCOME_ABANDONED, 0),
+        "transfers": outcomes.get(OUTCOME_TRANSFER, 0),
+    }
+
+
+def _setup_state(db: Session, org: str, agents: dict[str, Agent], all_calls: list[Call]) -> dict:
+    """Workspace-level readiness, so the Overview can guide a first-time owner."""
+    from app.models import KnowledgeBase, PhoneNumber, ToolDefinition
+    return {
+        "agents": len(agents),
+        "active_agents": sum(1 for a in agents.values() if (a.status or "").lower() == "active"),
+        "has_knowledge": db.query(KnowledgeBase).filter(KnowledgeBase.organization_id == org).count() > 0,
+        "has_phone": db.query(PhoneNumber).filter(
+            PhoneNumber.organization_id == org, PhoneNumber.agent_id.isnot(None)).count() > 0,
+        "has_tools": db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).count() > 0,
+        "has_calls": len(all_calls) > 0,
+    }
+
+
+def _plan_summary(db: Session, org: str) -> dict | None:
+    """The subscription plan and the minutes used so far in the current billing period."""
+    from app import billing
+    from app.models import Subscription
+    from app.plans import get_plan
+    sub = db.query(Subscription).filter(Subscription.organization_id == org).first()
+    if sub is None:
+        return None
+    try:
+        plan = get_plan(sub.plan_id)
+    except Exception:  # noqa: BLE001 - an unknown plan id must not break the Overview
+        plan = None
+    if plan is None:
+        return None
+    try:
+        used = billing.current_period_usage(db, org).get("unbilled_minutes")
+    except Exception:  # noqa: BLE001 - usage is decorative here
+        used = None
+    return {"id": sub.plan_id, "name": plan.name, "included_minutes": plan.included_minutes,
+            "used_minutes": used}
 
 
 def business_overview(db: Session, organization_id: str, range_key: str = "7d",
@@ -314,7 +498,8 @@ def business_overview(db: Session, organization_id: str, range_key: str = "7d",
     cur_goal_ids, goal_name_by_call = goal_completed_ids(cur_calls)
     prev_goal_ids, _ = goal_completed_ids(prev_calls)
 
-    cur = _period_stats(cur_calls, cur_goal_ids)
+    cur_usage = metered_usage(db, cur_calls)
+    cur = _period_stats(cur_calls, cur_goal_ids, cur_usage)
     prev = _period_stats(prev_calls, prev_goal_ids)
 
     agents_map = {a.id: a for a in db.query(Agent).filter(Agent.organization_id == organization_id).all()}
@@ -343,8 +528,12 @@ def business_overview(db: Session, organization_id: str, range_key: str = "7d",
         "status": _cost_status(cur["avg_cost_per_minute"]),
         "cost_per_successful_outcome": cur["cost_per_successful_outcome"],
         "avg_duration_ms": cur["avg_call_duration_ms"],
+        # Cost per minute is measured over metered calls only (the runtime's connected minutes);
+        # the split says what a minute is made of at today's rates.
+        **spend_breakdown(db, organization_id, cur_calls, cur_usage),
     }
 
+    goals = _goal_performance(db, organization_id, {c.id for c in cur_calls})
     return {
         "range": range_key,
         "period": {"start": start.isoformat(), "end": end.isoformat()},
@@ -353,10 +542,18 @@ def business_overview(db: Session, organization_id: str, range_key: str = "7d",
         "success_rate": cur["success_rate"],
         "timeseries": {"buckets": _timeseries(cur_calls, cur_goal_ids, start, end, bucket)},
         "agents": agents,
-        "goals": _goal_performance(db, organization_id, {c.id for c in cur_calls}),
+        "goals": goals,
         "alerts": _alerts(cur, prev, agents),
         "recent_calls": _recent_calls(cur_calls, agents_map, goal_name_by_call),
         "outcomes": cur["outcomes"],
+        # Owner-facing additions (Overview redesign): what happened in plain terms,
+        # who called in which language and when, whether the workspace is set up, the plan.
+        "business": _business_summary(db, organization_id, cur_calls, goals, cur["outcomes"]),
+        "languages": _language_mix(cur_calls),
+        "hours": _hourly_profile(cur_calls),
+        "minutes": round(sum((c.duration_ms or 0) for c in cur_calls) / 60000.0, 1),
+        "setup": _setup_state(db, organization_id, agents_map, all_calls),
+        "plan": _plan_summary(db, organization_id),
     }
 
 
@@ -429,7 +626,9 @@ def _agent_metrics(calls: list[Call], goal_ids: set[str]) -> dict:
     containment = stats["containment_rate"] / 100
     cpm = stats["avg_cost_per_minute"]
     health = _health_score(success_rate, goal_rate, containment, cpm)
-    needs = health < HEALTH_ATTENTION or (cpm is not None and cpm > COST_HARD_LIMIT_INR)
+    # An agent that has not taken a call yet has nothing to review; only judge real traffic.
+    needs = stats["calls_handled"] > 0 and (
+        health < HEALTH_ATTENTION or (cpm is not None and cpm > COST_HARD_LIMIT_INR))
     return {**stats, "health": health, "needs_attention": needs}
 
 

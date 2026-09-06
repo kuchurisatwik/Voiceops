@@ -23,6 +23,7 @@ from app.models import (
     Call,
     CallStatus,
     Invoice,
+    Organization,
     Subscription,
     SubscriptionStatus,
     UsageEvent,
@@ -71,6 +72,10 @@ def record_call_usage(db: Session, call: Call) -> UsageEvent | None:
     practice). Calls with no duration are not metered.
     """
     if call.duration_ms is None or call.duration_ms <= 0:
+        return None
+    # Self-serve demo tenants are never billed (instant-demo-call-setup, Req 9.4).
+    org = db.get(Organization, call.organization_id)
+    if org is not None and org.is_demo:
         return None
     # Idempotency: never meter the same call twice.
     existing = db.query(UsageEvent).filter(UsageEvent.call_id == call.id).first()

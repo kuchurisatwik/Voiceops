@@ -1,7 +1,27 @@
 """Pydantic request/response schemas."""
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+def _validate_workflow(workflow: dict | None) -> dict | None:
+    """Light shape check for an agent workflow: ``goal`` is a string and the slot
+    lists hold strings. Unknown keys pass through — the runtime owns the full shape."""
+    if workflow is None:
+        return None
+    goal = workflow.get("goal")
+    if goal is not None and not isinstance(goal, str):
+        raise ValueError("workflow.goal must be a string")
+    for key in ("required_slots", "optional_slots", "services"):
+        value = workflow.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError(f"workflow.{key} must be a list of strings")
+    escalation = workflow.get("escalation")
+    if escalation is not None and not isinstance(escalation, dict):
+        raise ValueError("workflow.escalation must be an object")
+    return workflow
 
 
 class SignupRequest(BaseModel):
@@ -19,6 +39,10 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     organization_id: str
+    # Lets the console tailor itself by role without decoding the token.
+    role: str | None = None
+    organization_name: str | None = None
+    expires_in_seconds: int | None = None
 
 
 class AgentCreate(BaseModel):
@@ -54,6 +78,61 @@ class AgentVersionOut(BaseModel):
     agent_id: str
     version: int
     created_at: datetime
+
+
+# --- Agent configuration (configurable agents) ------------------------------
+
+class AgentConfigIn(BaseModel):
+    """Editable per-agent behavior config, persisted onto the live AgentVersion.
+
+    Version columns: prompt -> ``prompt``, voice_settings -> ``voice_config_json``,
+    model_settings -> ``model_config_json``, {tool_names, knowledge_base_id} ->
+    ``rules_json`` and workflow -> ``workflow_json``.
+    """
+
+    prompt: str | None = None
+    voice_settings: dict = Field(default_factory=dict)
+    # NOTE: named ``model_settings`` (NOT ``model_config``): ``model_config`` is a
+    # reserved pydantic attribute (ConfigDict) and naming a field that would clobber
+    # it. This maps to the ``model_config_json`` DB column.
+    model_settings: dict = Field(default_factory=dict)
+    tool_names: list[str] = Field(default_factory=list)
+    knowledge_base_id: str | None = None
+    # Conversation workflow the runtime drives, e.g. {"goal": "book_appointment",
+    # "required_slots": [...], "optional_slots": [...], "services": [...],
+    # "escalation": {"max_failed_attempts": 3}, "close_after_goal": true}. None = unset.
+    workflow: dict | None = None
+
+    @field_validator("workflow")
+    @classmethod
+    def _check_workflow(cls, value: dict | None) -> dict | None:
+        return _validate_workflow(value)
+
+
+class AgentConfigOut(BaseModel):
+    """Resolved per-agent config plus the version it was read from / written to.
+
+    Built explicitly from the version row (not ORM attribute mapping).
+    """
+
+    prompt: str | None = None
+    voice_settings: dict = Field(default_factory=dict)
+    model_settings: dict = Field(default_factory=dict)
+    tool_names: list[str] = Field(default_factory=list)
+    knowledge_base_id: str | None = None
+    workflow: dict | None = None
+    version: int
+
+
+class InternalAgentConfig(BaseModel):
+    """Signed internal request: the runtime fetches an agent's live config.
+
+    organization_id is trusted only because the request body is HMAC-signed
+    (verified before processing), mirroring the other internal endpoints.
+    """
+
+    organization_id: str
+    agent_id: str
 
 
 # --- Phone numbers ----------------------------------------------------------
@@ -169,12 +248,16 @@ class RuntimeEvent(BaseModel):
 class ToolCreate(BaseModel):
     # NOTE: no organization_id — derived from the auth token, never the client.
     name: str = Field(min_length=1, max_length=100)
-    kind: str = Field(pattern="^(calendar|human_transfer|webhook)$")
+    kind: str = Field(
+        pattern="^(calendar|calendar_reschedule|calendar_cancel|calendar_availability|calendar_lookup"
+                "|human_transfer|webhook|record)$"
+    )
     description: str | None = None
     input_schema: dict | None = None
     output_schema: dict | None = None
     high_risk: bool = False
-    timeout_ms: int = Field(default=300, ge=1, le=60000)
+    # Gateway deadline; a handler past it yields status "timeout" (2 s suits a real integration).
+    timeout_ms: int = Field(default=2000, ge=1, le=60000)
     cost_inr: float = Field(default=0.0, ge=0)
     config: dict | None = None
 
@@ -289,6 +372,7 @@ class DocumentCreate(BaseModel):
     text: str = Field(min_length=1)
     source: str | None = None
     language: str | None = None
+    category: str | None = Field(default=None, max_length=64)
 
 
 class DocumentOut(BaseModel):
@@ -299,6 +383,7 @@ class DocumentOut(BaseModel):
     title: str
     source: str | None
     language: str | None
+    category: str | None
     status: str
     error: str | None
     chunk_count: int
@@ -336,6 +421,24 @@ class InternalKnowledgeSearch(BaseModel):
     knowledge_base_id: str
     query: str
     top_k: int = Field(default=3, ge=1, le=10)
+
+
+class InternalCustomerLookup(BaseModel):
+    """Signed internal request: who is calling, and what do we remember about them.
+
+    organization_id is trusted only because the body is HMAC-signed (verified before
+    processing), like every other internal endpoint. Unknown extra fields (e.g. a
+    ``nonce`` the runtime adds to make each signed body unique) are ignored.
+    """
+
+    organization_id: str
+    phone: str = Field(min_length=1, max_length=32)
+
+
+class InternalCustomerOut(BaseModel):
+    customer_id: str | None = None
+    name: str | None = None
+    facts: list[str] = Field(default_factory=list)
 
 
 # --- Billing (R5) -----------------------------------------------------------
@@ -401,6 +504,7 @@ class InvoiceGenerateRequest(BaseModel):
 class RetentionRunOut(BaseModel):
     recordings_deleted: int
     transcripts_deleted: int
+    demos_purged: int = 0
 
 
 class CustomerDeletionOut(BaseModel):
@@ -419,6 +523,9 @@ class MemberOut(BaseModel):
     email: str
     role: str
     created_at: datetime
+    is_you: bool = False
+    # Whether the caller may remove / re-role this member (app.rbac.can_manage).
+    manageable: bool = False
 
 
 class MemberInvite(BaseModel):
@@ -429,3 +536,109 @@ class MemberInvite(BaseModel):
 
 class MemberRoleUpdate(BaseModel):
     role: str = Field(pattern=_MEMBER_ROLES)
+
+
+# --- Instant demo (public) --------------------------------------------------
+
+class DemoCreateRequest(BaseModel):
+    """The demo form. Fields are loosely typed on purpose: the service validates them
+    and the router answers with a descriptive, audited 400 instead of a bare 422."""
+
+    business_name: str | None = None
+    # Free-text "about your business" field (becomes the "general" category).
+    business_information: str | None = None
+    # Optional per-topic text keyed by the console's document categories.
+    categories: dict[str, str | None] | None = None
+    language: str | None = None
+    voice: str | None = None
+    greeting: str | None = None
+    contact_email: str | None = None
+
+
+class DemoDocumentOut(BaseModel):
+    category: str
+    title: str
+    status: str
+    chunk_count: int
+    error: str | None = None
+
+
+class DemoConsoleEnv(BaseModel):
+    """What to paste into apps/runtime/.env to talk to this demo from console mode."""
+
+    VOICEOPS_DEFAULT_ORG: str | None = None
+    VOICEOPS_DEFAULT_AGENT: str | None = None
+    VOICEOPS_KB_ID: str | None = None
+
+
+class DemoSessionOut(BaseModel):
+    demo_session_id: str
+    business_name: str
+    status: str
+    expires_at: datetime | None
+    created_at: datetime
+    failure_reason: str | None = None
+    documents: list[DemoDocumentOut] = Field(default_factory=list)
+    max_call_seconds: int
+    call_available: bool
+    console_env: DemoConsoleEnv | None = None
+
+
+class DemoCallTokenOut(BaseModel):
+    ws_url: str
+    token: str
+    room: str
+    expires_in_seconds: int
+    max_call_seconds: int
+
+
+class DemoClaimRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=200)
+
+
+# --- Session identity & access control ----------------------------------------
+
+class MembershipOut(BaseModel):
+    organization_id: str
+    organization_name: str
+    role: str
+    is_demo: bool = False
+    current: bool = False
+
+
+class MeOut(BaseModel):
+    """The current session: who, where, which role, and where else they can go."""
+
+    user_id: str
+    email: str
+    organization_id: str
+    organization_name: str
+    role: str
+    role_rank: int
+    assignable_roles: list[str] = Field(default_factory=list)
+    memberships: list[MembershipOut] = Field(default_factory=list)
+    member_count: int = 0
+    token_expires_at: datetime | None = None
+
+
+class SwitchWorkspaceRequest(BaseModel):
+    organization_id: str = Field(min_length=1, max_length=64)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+class AuditEntryOut(BaseModel):
+    id: str
+    actor_id: str | None
+    actor_email: str | None
+    action: str
+    resource_type: str | None
+    resource_id: str | None
+    outcome: str
+    source_ip: str | None
+    metadata: dict | None = None
+    created_at: datetime

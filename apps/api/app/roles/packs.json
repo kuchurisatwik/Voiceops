@@ -1,0 +1,38 @@
+[
+  {
+    "key": "restaurant",
+    "label": "Restaurant, takeaway or bakery",
+    "summary": "Answers menu and timing questions from your notes, and takes delivery orders end to end.",
+    "adds": "Takes an order",
+    "match": ["restaurant", "takeaway", "biryani", "cafe", "coffee", "food", "kitchen", "dhaba", "pizza",
+              "bakery", "sweets", "catering", "tiffin", "hotel"],
+    "jobs": ["order_taking"]
+  },
+  {
+    "key": "service_centre",
+    "label": "Service, repair or maintenance",
+    "summary": "Answers questions from your notes and raises a ticket with the problem, how urgent it is and a number to call back.",
+    "adds": "Raises a support ticket",
+    "match": ["service", "repair", "repairs", "electronics", "appliance", "appliances", "garage", "mechanic",
+              "plumb", "electric", "support", "maintenance", "amc", "workshop"],
+    "jobs": ["support_ticket"]
+  },
+  {
+    "key": "sales_office",
+    "label": "Sales or enquiry line",
+    "summary": "Answers questions from your notes and captures who called, what they want and their number.",
+    "adds": "Captures a lead",
+    "match": ["sales", "enquiry", "real estate", "properties", "property", "builder", "coaching", "institute",
+              "academy", "agency", "insurance", "finance", "loans", "travel", "tours"],
+    "jobs": ["lead_capture"]
+  },
+  {
+    "key": "clinic",
+    "label": "Clinic, doctor or salon",
+    "summary": "Books, moves and cancels appointments, answers questions from your notes, and takes messages. Every agent can already do this.",
+    "adds": "Nothing to add — it is all built in",
+    "match": ["clinic", "dental", "dentist", "doctor", "hospital", "physio", "medical", "health", "salon",
+              "spa", "parlour", "veterinary", "diagnostic"],
+    "jobs": []
+  }
+]
