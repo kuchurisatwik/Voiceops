@@ -3,14 +3,20 @@ name = "voiceops-runtime"
 version = "0.1.0"
 description = "VoiceOps realtime voice runtime (LiveKit Agents worker) — streaming pipeline"
 requires-python = ">=3.11"
-# Stdlib-only skeleton. Real provider SDKs (Sarvam, LiveKit, telephony) are added
-# behind the streaming Protocols when the mock end-to-end path is proven.
-dependencies = []
+# Core package needs only httpx (shared control-plane transport). The live telephony worker
+# (voiceops_runtime/worker.py) needs the LiveKit stack — install the "livekit" extra.
+dependencies = ["httpx>=0.28"]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.2",
     "ruff>=0.5",
+]
+livekit = [
+    "livekit-agents>=1.0",
+    "livekit-plugins-sarvam",
+    "livekit-plugins-silero",
+    "python-dotenv",
 ]
 
 [build-system]

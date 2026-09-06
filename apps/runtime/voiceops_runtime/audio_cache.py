@@ -1,0 +1,121 @@
+"""Pre-synthesised speech for lines the receptionist says on every call.
+
+The opening disclosure and the short acknowledgements are constant per (text, language, voice),
+so they are synthesised once through Sarvam's REST endpoint, kept on disk as WAV, and played
+straight into the room. That removes the synthesis first-byte (0.3-1.1 s measured, 3.7 s worst)
+from the very first thing the caller hears.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+import pathlib
+import urllib.request
+import wave
+from collections.abc import AsyncIterator
+
+SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
+DEFAULT_CACHE_DIR = pathlib.Path(__file__).resolve().parent.parent / ".cache" / "tts"
+FRAME_MS = 20
+
+
+def cache_key(text: str, language: str, speaker: str, model: str = "bulbul:v3") -> str:
+    raw = json.dumps([text.strip(), language, speaker, model], ensure_ascii=False).encode("utf-8")
+    return hashlib.sha1(raw).hexdigest()
+
+
+class SpeechCache:
+    """Disk + memory cache of synthesised PCM (16-bit mono) keyed by text, language and voice."""
+
+    def __init__(self, api_key: str | None, cache_dir: pathlib.Path | None = None, model: str = "bulbul:v3") -> None:
+        self._api_key = api_key
+        self._dir = cache_dir or DEFAULT_CACHE_DIR
+        self._model = model
+        self._mem: dict[str, tuple[int, bytes]] = {}
+        self.hits = 0
+        self.misses = 0
+
+    def _path(self, key: str) -> pathlib.Path:
+        return self._dir / f"{key}.wav"
+
+    def get(self, text: str, language: str, speaker: str) -> tuple[int, bytes] | None:
+        """(sample_rate, pcm16 bytes) if cached, else None. Never synthesises."""
+        key = cache_key(text, language, speaker, self._model)
+        if key in self._mem:
+            self.hits += 1
+            return self._mem[key]
+        path = self._path(key)
+        if path.exists():
+            try:
+                with wave.open(str(path), "rb") as w:
+                    sr, pcm = w.getframerate(), w.readframes(w.getnframes())
+                self._mem[key] = (sr, pcm)
+                self.hits += 1
+                return self._mem[key]
+            except (wave.Error, OSError):
+                pass
+        self.misses += 1
+        return None
+
+    def synthesize(self, text: str, language: str, speaker: str, sample_rate: int = 22050,
+                   timeout: float = 20.0) -> tuple[int, bytes] | None:
+        """Blocking REST synthesis; stores the result. Returns None (and logs nothing) on failure."""
+        if not self._api_key:
+            return None
+        body = json.dumps({"text": text, "target_language_code": language, "speaker": speaker, "model": self._model,
+                           "speech_sample_rate": sample_rate, "output_audio_codec": "wav"}).encode("utf-8")
+        headers = {"Content-Type": "application/json", "api-subscription-key": self._api_key}
+        req = urllib.request.Request(SARVAM_TTS_URL, data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed provider URL
+                data = json.load(resp)
+            raw = base64.b64decode(data["audios"][0])
+            with wave.open(io.BytesIO(raw), "rb") as w:
+                sr, pcm = w.getframerate(), w.readframes(w.getnframes())
+                channels, width = w.getnchannels(), w.getsampwidth()
+        except Exception:  # noqa: BLE001 - the caller falls back to live synthesis
+            return None
+        if channels != 1 or width != 2:
+            return None
+        key = cache_key(text, language, speaker, self._model)
+        self._mem[key] = (sr, pcm)
+        try:
+            self._dir.mkdir(parents=True, exist_ok=True)
+            with wave.open(str(self._path(key)), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(sr)
+                out.writeframes(pcm)
+        except OSError:
+            pass
+        return sr, pcm
+
+    def get_or_synthesize(self, text: str, language: str, speaker: str) -> tuple[int, bytes] | None:
+        return self.get(text, language, speaker) or self.synthesize(text, language, speaker)
+
+
+async def frames_from_pcm(sample_rate: int, pcm: bytes) -> AsyncIterator:
+    """Yield 20 ms LiveKit audio frames from raw PCM16 mono (import of livekit deferred for tests)."""
+    from livekit import rtc
+
+    hop = sample_rate * FRAME_MS // 1000
+    step = hop * 2
+    for i in range(0, len(pcm) - step + 1, step):
+        yield rtc.AudioFrame(pcm[i:i + step], sample_rate, 1, hop)
+    tail = len(pcm) % step
+    if tail >= 2:
+        chunk = pcm[len(pcm) - tail:]
+        chunk = chunk + b"\x00" * (step - len(chunk))
+        yield rtc.AudioFrame(chunk, sample_rate, 1, hop)
+
+
+def opening_lines_to_prewarm(openings: dict[str, str], speakers: list[str]) -> list[tuple[str, str, str]]:
+    """(text, language, speaker) combinations worth synthesising before any call arrives."""
+    return [(text, lang, spk) for lang, text in openings.items() for spk in speakers]
+
+
+def cache_dir_from_env() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("VOICEOPS_TTS_CACHE_DIR", str(DEFAULT_CACHE_DIR)))
