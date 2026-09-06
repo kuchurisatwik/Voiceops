@@ -106,3 +106,66 @@ def test_another_tenant_may_hold_the_same_number(client):
     body = {"provider": "exotel", "number": "+911140000010"}
     assert client.post("/v1/phone-numbers", json=body, headers=auth_header(a["access_token"])).status_code == 201
     assert client.post("/v1/phone-numbers", json=body, headers=auth_header(b["access_token"])).status_code == 201
+
+
+# --- who answers a call that arrived on this number --------------------------
+
+def _lookup(client, number):
+    """Call the internal lookup the way the voice worker does: signed, not authenticated."""
+    import json as _json
+    import time as _time
+    import uuid as _uuid
+
+    from app.config import get_settings
+    from app.webhooks import compute_signature
+    # A nonce, exactly as the worker's signed client sends: two identical bodies in the same
+    # second would otherwise share a signature and be refused as a replay.
+    body = _json.dumps({"number": number, "nonce": _uuid.uuid4().hex}).encode()
+    ts = str(int(_time.time()))
+    sig = compute_signature(get_settings().internal_event_secret, ts, body)
+    return client.post("/internal/phone-numbers/lookup", content=body,
+                       headers={"Content-Type": "application/json", "X-Signature": sig, "X-Timestamp": ts})
+
+
+def test_a_dialled_number_resolves_to_the_agent_the_console_assigned(client):
+    account = signup(client, "routing@clinic.example.com", "Routing Clinic")
+    headers = auth_header(account["access_token"])
+    agent = _agent(client, headers, "Reception")
+    number = client.post("/v1/phone-numbers", json={"provider": "exotel", "number": "+911140000020"},
+                         headers=headers).json()
+
+    # Before assignment nobody answers it, so the worker must not guess a tenant.
+    assert _lookup(client, "+911140000020").json() == {"found": False, "reason": "not_found"}
+
+    client.post(f"/v1/phone-numbers/{number['id']}/assign?agent_id={agent['id']}", headers=headers)
+    body = _lookup(client, "+911140000020").json()
+    assert body["found"] is True
+    assert body["organization_id"] == account["organization_id"] and body["agent_id"] == agent["id"]
+
+    # However the provider presents it, the same number resolves.
+    assert _lookup(client, "911140000020").json()["agent_id"] == agent["id"]
+    assert _lookup(client, "1140000020").json()["agent_id"] == agent["id"]
+
+    # Released numbers stop answering.
+    client.post(f"/v1/phone-numbers/{number['id']}/release", headers=headers)
+    assert _lookup(client, "+911140000020").json()["found"] is False
+
+
+def test_a_number_two_tenants_both_claim_is_refused_rather_than_guessed(client):
+    a = signup(client, "claim-a@clinic.example.com", "Claim A")
+    b = signup(client, "claim-b@clinic.example.com", "Claim B")
+    for account in (a, b):
+        headers = auth_header(account["access_token"])
+        agent = _agent(client, headers, "Desk")
+        num = client.post("/v1/phone-numbers", json={"provider": "exotel", "number": "+911140000021"},
+                          headers=headers).json()
+        client.post(f"/v1/phone-numbers/{num['id']}/assign?agent_id={agent['id']}", headers=headers)
+
+    body = _lookup(client, "+911140000021").json()
+    assert body == {"found": False, "reason": "ambiguous"}
+
+
+def test_the_lookup_is_only_reachable_over_the_signed_channel(client):
+    unsigned = client.post("/internal/phone-numbers/lookup", json={"number": "+911140000022"})
+    assert unsigned.status_code in (400, 401)   # the signed channel refuses it before any lookup
+    assert "signature" in unsigned.text.lower() or "timestamp" in unsigned.text.lower()

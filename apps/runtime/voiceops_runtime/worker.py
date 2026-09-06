@@ -39,6 +39,7 @@ import re
 import threading
 import time
 import uuid
+from dataclasses import replace
 
 from dotenv import load_dotenv
 from livekit.agents import (
@@ -202,6 +203,8 @@ IDLE_PROCESSES = int(os.environ.get("VOICEOPS_IDLE_PROCESSES", "1"))
 CONFIG_CACHE_TTL_S = float(os.environ.get("VOICEOPS_CONFIG_CACHE_TTL_S", "30"))
 # Repeat callers are recognised by phone before the first turn (name never asked twice).
 CUSTOMER_LOOKUP_TIMEOUT_S = float(os.environ.get("VOICEOPS_CUSTOMER_LOOKUP_TIMEOUT_S", "1.5"))
+# A telephony call knows only the number that was dialled: the control plane says whose it is.
+NUMBER_LOOKUP_TIMEOUT_S = float(os.environ.get("VOICEOPS_NUMBER_LOOKUP_TIMEOUT_S", "2.0"))
 # Appended to every model prompt: a short first sentence reaches the caller sooner.
 RESPONSE_STYLE = os.environ.get(
     "VOICEOPS_RESPONSE_STYLE",
@@ -423,6 +426,16 @@ def _fetch_config(org: str, agent_id: str) -> dict:
     return cfg
 
 
+def _lookup_number(number: str) -> dict:
+    """Who answers calls to this number, per the control plane; {} when it cannot say."""
+    try:
+        res = http_client.signed_post(f"{CONTROL_PLANE_URL}/internal/phone-numbers/lookup",
+                                      {"number": number}, INTERNAL_SECRET, NUMBER_LOOKUP_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - fall back to the configured default rather than dropping the call
+        return {}
+    return res if isinstance(res, dict) and res.get("found") else {}
+
+
 def _lookup_customer(org: str, phone: str) -> dict:
     """{"customer_id", "name", "facts"} for a known caller; {} when unknown or unreachable."""
     try:
@@ -567,6 +580,16 @@ async def entrypoint(ctx: JobContext) -> None:
         env_org=DEFAULT_ORG, env_agent=DEFAULT_AGENT, env_kb=KB_ID,
     )
     org, agent_id = ident.organization_id, ident.agent_id
+    routed = ""
+    if ident.source == "env" and to_number:
+        # A phone call: the number that was dialled decides who answers, not this worker's env.
+        found = await asyncio.to_thread(_lookup_number, to_number)
+        if found:
+            org, agent_id = found["organization_id"], found["agent_id"]
+            ident = replace(ident, organization_id=org, agent_id=agent_id, source="number",
+                            knowledge_base_id=found.get("knowledge_base_id") or ident.knowledge_base_id)
+            routed = f" routed_by={to_number}"
+    _setup("identity resolved" + routed)
     caller_phone = _digits(from_number)
     customer_task = (asyncio.create_task(asyncio.to_thread(_lookup_customer, org, caller_phone))
                      if (org and len(caller_phone) >= 10) else None)

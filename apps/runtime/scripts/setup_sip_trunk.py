@@ -9,9 +9,16 @@ Creates (idempotently) two things in your LiveKit project:
 Safe by default: it LISTS what already exists and only creates what is missing.
 Use ``--dry-run`` to preview without changing anything.
 
+LiveKit will not create a trunk that anyone can call into, so the trunk must be locked down by
+at least one of: SIP digest credentials, an IP allowlist, or the list of numbers it serves. This
+script generates credentials by default and saves them to .env, because they are what your
+telephony provider needs and losing them means recreating the trunk.
+
 Usage (from apps/runtime):
     .venv/Scripts/python.exe scripts/setup_sip_trunk.py --dry-run
+    .venv/Scripts/python.exe scripts/setup_sip_trunk.py                      # digest credentials
     .venv/Scripts/python.exe scripts/setup_sip_trunk.py --numbers +914012345678
+    .venv/Scripts/python.exe scripts/setup_sip_trunk.py --allowed-addresses 1.2.3.4/32,5.6.7.8/32
 
 Requires .env with LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET.
 """
@@ -21,6 +28,8 @@ import argparse
 import asyncio
 import os
 import pathlib
+import re
+import secrets
 import sys
 
 from dotenv import load_dotenv
@@ -46,7 +55,21 @@ def _sip_address(livekit_url: str) -> str:
     return f"{label}.sip.livekit.cloud"
 
 
-async def _run(numbers: list[str], dry_run: bool) -> int:
+def _save_to_env(values: dict[str, str]) -> pathlib.Path:
+    """Keep the trunk credentials next to the other secrets (.env is gitignored)."""
+    env_path = _RUNTIME_DIR / ".env"
+    text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
+    for key, value in values.items():
+        line = f"{key}={value}"
+        if re.search(rf"^{key}=", text, re.MULTILINE):
+            text = re.sub(rf"^{key}=.*$", line, text, flags=re.MULTILINE)
+        else:
+            text = text.rstrip("\n") + ("\n" if text else "") + line + "\n"
+    env_path.write_text(text, encoding="utf-8")
+    return env_path
+
+
+async def _run(numbers: list[str], dry_run: bool, allowed: list[str], username: str, password: str) -> int:
     url = os.environ.get("LIVEKIT_URL")
     key = os.environ.get("LIVEKIT_API_KEY")
     secret = os.environ.get("LIVEKIT_API_SECRET")
@@ -71,7 +94,9 @@ async def _run(numbers: list[str], dry_run: bool) -> int:
 
         if dry_run:
             print("\n[DRY RUN] Would ensure:")
-            print(f"  trunk  name={TRUNK_NAME!r} numbers={numbers or '(any)'}")
+            guard = ("numbers " + ", ".join(numbers)) if numbers else (
+                ("allowed addresses " + ", ".join(allowed)) if allowed else "digest credentials (generated)")
+            print(f"  trunk  name={TRUNK_NAME!r} secured by {guard}")
             print(f"  rule   name={RULE_NAME!r} -> room prefix {ROOM_PREFIX!r} -> agent {AGENT_NAME!r}")
             print(f"\nGive Exotel this LiveKit SIP address (confirm in dashboard): {sip_addr}")
             return 0
@@ -80,12 +105,30 @@ async def _run(numbers: list[str], dry_run: bool) -> int:
         existing_trunk = next((t for t in trunks if t.name == TRUNK_NAME), None)
         if existing_trunk is None:
             print(f"\nCreating inbound trunk {TRUNK_NAME!r} ...")
-            trunk = api.SIPInboundTrunkInfo(name=TRUNK_NAME, numbers=numbers or [])
+            # LiveKit requires the trunk to be restricted somehow. Numbers and an IP allowlist are
+            # both better, but neither is knowable before the provider is set up, so credentials
+            # are the default: they work from day one and can be tightened later.
+            if not numbers and not allowed and not (username and password):
+                username = username or "voiceops"
+                password = password or secrets.token_urlsafe(24)
+            trunk = api.SIPInboundTrunkInfo(
+                name=TRUNK_NAME,
+                numbers=numbers or [],
+                allowed_addresses=allowed or [],
+                auth_username=username or "",
+                auth_password=password or "",
+            )
             created = await lk.sip.create_inbound_trunk(
                 api.CreateSIPInboundTrunkRequest(trunk=trunk)
             )
             trunk_id = created.sip_trunk_id
             print(f"  created trunk {trunk_id}")
+            if username and password:
+                saved = _save_to_env({"SIP_TRUNK_USERNAME": username, "SIP_TRUNK_PASSWORD": password})
+                print("\n  SIP credentials for your telephony provider (also saved to "
+                      f"{saved.name}, which is gitignored):")
+                print(f"    username: {username}")
+                print(f"    password: {password}")
         else:
             trunk_id = existing_trunk.sip_trunk_id
             print(f"\nInbound trunk already exists: {trunk_id}")
@@ -126,9 +169,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Set up LiveKit inbound SIP trunk + agent dispatch.")
     parser.add_argument("--numbers", default="", help="comma-separated E.164 numbers (e.g. +914012345678)")
     parser.add_argument("--dry-run", action="store_true", help="list + preview only; create nothing")
+    parser.add_argument("--allowed-addresses", default="",
+                        help="comma-separated provider IPs/CIDRs allowed to send calls")
+    parser.add_argument("--username", default="", help="SIP digest username (generated when omitted)")
+    parser.add_argument("--password", default="", help="SIP digest password (generated when omitted)")
     args = parser.parse_args()
     numbers = [n.strip() for n in args.numbers.split(",") if n.strip()]
-    return asyncio.run(_run(numbers, args.dry_run))
+    allowed = [a.strip() for a in args.allowed_addresses.split(",") if a.strip()]
+    return asyncio.run(_run(numbers, args.dry_run, allowed, args.username, args.password))
 
 
 if __name__ == "__main__":

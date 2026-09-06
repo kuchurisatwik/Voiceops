@@ -137,6 +137,12 @@ class InternalAgentConfig(BaseModel):
 
 # --- Phone numbers ----------------------------------------------------------
 
+class InternalNumberLookup(BaseModel):
+    """Who should answer a call that arrived on this number (signed internal channel)."""
+
+    number: str = Field(min_length=3, max_length=32)
+
+
 class PhoneNumberCreate(BaseModel):
     provider: str = Field(min_length=1, max_length=32)
     number: str = Field(min_length=3, max_length=32)

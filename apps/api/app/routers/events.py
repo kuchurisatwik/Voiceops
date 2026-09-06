@@ -27,11 +27,12 @@ from app.agent_config import (
 from app.config import get_settings
 from app.db import get_db, set_tenant_context
 from app.knowledge.retrieve import is_knowledge_query, retrieve
-from app.models import Agent, Organization
+from app.models import Agent, Organization, PhoneNumber, PhoneNumberStatus
 from app.schemas import (
     InternalAgentConfig,
     InternalCustomerLookup,
     InternalKnowledgeSearch,
+    InternalNumberLookup,
     InternalToolExecute,
     RuntimeEvent,
 )
@@ -157,6 +158,56 @@ async def internal_knowledge_search(
         query=payload.query, top_k=payload.top_k, use_cache=True,
     )
     return {"chunks": [{"content": h.content, "score": round(h.score, 4)} for h in hits]}
+
+
+@router.post("/phone-numbers/lookup")
+async def internal_number_lookup(
+    request: Request,
+    x_signature: str | None = Header(default=None),
+    x_timestamp: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Which tenant and agent answer calls to this number.
+
+    An inbound call arrives knowing only the number that was dialled, so this is looked up across
+    tenants — the signed internal channel is the boundary here, not a tenant scope. Only a number
+    that is in service and has an agent behind it resolves; a released number, an unassigned one,
+    or a number two tenants both hold (which the model allows) returns nothing, so the worker
+    falls back to its configured default rather than guessing whose caller this is.
+    """
+    body = await request.body()
+    _verify_signed(body, x_signature, x_timestamp)
+    payload = InternalNumberLookup.model_validate_json(body)
+    digits = "".join(ch for ch in payload.number if ch.isdigit())[-10:]
+    if not digits:
+        return {"found": False}
+
+    def _resolve() -> dict:
+        rows = [
+            row for row in db.query(PhoneNumber).filter(PhoneNumber.agent_id.isnot(None)).all()
+            if "".join(ch for ch in (row.number or "") if ch.isdigit())[-10:] == digits
+            and row.status != PhoneNumberStatus.RELEASED.value
+        ]
+        if len(rows) != 1:
+            return {"found": False, "reason": "ambiguous" if rows else "not_found"}
+        number = rows[0]
+        agent = (
+            db.query(Agent)
+            .filter(Agent.id == number.agent_id, Agent.organization_id == number.organization_id)
+            .first()
+        )
+        if agent is None:
+            return {"found": False, "reason": "agent_missing"}
+        config = parse_version_config(resolve_live_version(db, agent))
+        return {
+            "found": True,
+            "organization_id": number.organization_id,
+            "agent_id": agent.id,
+            "agent_status": agent.status,
+            "knowledge_base_id": config.get("knowledge_base_id") or "",
+        }
+
+    return await asyncio.to_thread(_resolve)
 
 
 @router.post("/customers/lookup")
