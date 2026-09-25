@@ -13,6 +13,7 @@ The LLM never reaches the database or a business API — only this gateway does.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -20,6 +21,7 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import set_tenant_context
@@ -28,6 +30,69 @@ from app.tools.handlers import ToolContext, ToolHandler, default_handlers
 
 # Deadline used when a tool definition carries no timeout (legacy rows).
 DEFAULT_TIMEOUT_MS = 2000
+# What the idempotency_key column holds. A longer key (one built from a call id and the caller's own
+# words ran to 242 characters) is stored as its digest: Postgres would refuse it outright.
+_KEY_LENGTH = ToolExecution.__table__.c.idempotency_key.type.length
+
+
+@dataclass(frozen=True)
+class BuiltinTool:
+    kind: str
+    config: dict
+    required: tuple[str, ...]
+    description: str
+
+
+# Tools the conversation engine itself relies on, so every business has them without setting
+# anything up. take_message is how a callback promised on a call reaches the business: it used to
+# be answered inside the worker, which recorded nothing a business could see (5 callbacks taken,
+# 0 kept, measured 2026-09-25). A business that defined its own take_message keeps it; one that
+# switched it off stays switched off - only a missing definition is filled in.
+BUILTIN_TOOLS: dict[str, BuiltinTool] = {
+    "take_message": BuiltinTool(
+        kind="record", config={"kind": "callback"}, required=("phone",),
+        description="Keeps a caller's request to be called back, with their name and number."),
+}
+
+
+def _builtin_definition(db: Session, organization_id: str, tool_name: str) -> ToolDefinition | None:
+    """Create the built-in definition for this business on first use; None if not a built-in.
+
+    Committed before the tool runs, so a handler that fails or times out on that first call cannot
+    take the definition down with it. Two calls creating it at the same moment: the second finds
+    the first one's row (organization and name are unique) instead of failing the caller.
+    """
+    spec = BUILTIN_TOOLS.get(tool_name)
+    if spec is None:
+        return None
+    tool = ToolDefinition(
+        organization_id=organization_id, name=tool_name, kind=spec.kind, description=spec.description,
+        input_schema_json=json.dumps({"required": list(spec.required)}),
+        config_json=json.dumps(spec.config), enabled=True, high_risk=False, cost_inr=0.0,
+        timeout_ms=DEFAULT_TIMEOUT_MS,
+    )
+    db.add(tool)
+    try:
+        db.commit()        # the after_begin listener puts the tenant back on the next transaction
+    except IntegrityError:
+        db.rollback()
+        return (db.query(ToolDefinition)
+                .filter(ToolDefinition.organization_id == organization_id, ToolDefinition.name == tool_name)
+                .first())
+    return tool
+
+
+def is_builtin_definition(tool: ToolDefinition) -> bool:
+    """True for a definition exactly as the platform creates it (not one the owner configured)."""
+    spec = BUILTIN_TOOLS.get(tool.name)
+    return spec is not None and tool.kind == spec.kind and _loads(tool.config_json) == spec.config
+
+
+def _storable_key(key: str | None) -> str | None:
+    """The key as stored and looked up: itself when it fits the column, else its digest."""
+    if key is None or len(key) <= _KEY_LENGTH:
+        return key
+    return "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 class ToolError(Exception):
@@ -86,12 +151,15 @@ class ToolGateway:
         idempotency_key: str | None = None,
         confirmed: bool = False,
     ) -> ToolResult:
+        idempotency_key = _storable_key(idempotency_key)
         # 1. Lookup — strictly tenant-scoped.
         tool = (
             self._db.query(ToolDefinition)
             .filter(ToolDefinition.organization_id == organization_id, ToolDefinition.name == tool_name)
             .first()
         )
+        if tool is None:
+            tool = _builtin_definition(self._db, organization_id, tool_name)
         if tool is None or not tool.enabled:
             return self._record(organization_id, tool, call_id, idempotency_key, arguments,
                                  status="denied", output=None, error="tool_not_available",
@@ -164,6 +232,10 @@ class ToolGateway:
                                  latency_ms=int((time.perf_counter() - started) * 1000), cost=0.0)
         latency_ms = int((time.perf_counter() - started) * 1000)
         output = self._sanitize(raw if isinstance(raw, dict) else {"result": raw}, _loads(tool.output_schema_json))
+        if tool.kind == "record" and isinstance(raw, dict) and raw.get("reference"):
+            # The reference ties this audit row to the request it created (the Overview counts
+            # open callbacks by it); an owner's output schema must not cut that link.
+            output = {**output, "reference": raw["reference"]}
 
         # 7. Audit + cost.
         return self._record(organization_id, tool, call_id, idempotency_key, arguments,

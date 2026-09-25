@@ -64,3 +64,55 @@ def test_call_cost_endpoint_explains_the_estimate(client):
     # The stored estimate on the call itself uses the same metering.
     call = client.get(f"/v1/calls/{call_id}", headers=auth_header(account["access_token"])).json()
     assert abs(call["cost_estimate"] - body["total_inr"]) < 0.01
+
+
+# --- the dashboard's per-minute chart ----------------------------------------
+# Rates verified against Sarvam's published pricing on 2026-09-13. These tests exist so a future
+# rate edit has to be deliberate: they encode the published figures, not whatever the code says.
+
+def test_published_sarvam_rates_are_what_we_charge_ourselves():
+    from app.pricing import DEFAULT_PRICING as P
+
+    assert P.stt_inr_per_hour == 30.0                    # INR 30/hour, billed per second
+    assert P.tts_inr_per_10k_chars == 30.0               # bulbul:v3, INR 30 per 10k characters
+    assert P.llm_inr_per_million_input_tokens == 29.28   # Sarvam 105B in
+    assert P.llm_inr_per_million_output_tokens == 73.2   # Sarvam 105B out
+
+
+def test_built_in_tools_are_not_charged_for():
+    """They write to our own database; a per-invocation fee here was imaginary cost on the chart."""
+    from app.pricing import DEFAULT_PRICING
+
+    assert DEFAULT_PRICING.tool_inr_per_invocation == 0.0
+
+
+def test_the_chart_reports_each_service_separately(db_session):
+    """Transcription and synthesis are bought separately and must not be merged into one row."""
+    from app.business_metrics import spend_breakdown
+    from app.models import Agent, Call, Organization
+
+    org = Organization(name="Chart Co")
+    db_session.add(org)
+    db_session.flush()
+    agent = Agent(organization_id=org.id, name="Desk", status="active", created_by="u1")
+    db_session.add(agent)
+    db_session.flush()
+    call = Call(id="chart-call-1", organization_id=org.id, agent_id=agent.id, direction="inbound",
+                status="completed", outcome="handled", duration_ms=60_000)
+    db_session.add(call)
+    db_session.flush()
+
+    usage = {"stt_connected_seconds": 60, "tts_characters": 1000, "llm_input_tokens": 1000,
+             "llm_output_tokens": 100, "telephony_minutes": 1.0, "infra_minutes": 1.0,
+             "tool_invocations": 2}
+    out = spend_breakdown(db_session, org.id, [call], {call.id: usage})
+    per_min = out["per_minute"]
+
+    assert "speech" not in per_min, "transcription and synthesis must be reported apart"
+    assert set(per_min) == {"telephony", "stt", "tts", "model", "tools", "platform"}
+    # One minute of audio at INR 30/hour, 1000 characters at INR 30/10k.
+    assert per_min["stt"] == 0.5 and per_min["tts"] == 3.0
+    # 1000 in at 29.28/M + 100 out at 73.2/M = 0.0366 -> 0.04 at paise precision.
+    assert per_min["model"] == 0.04
+    assert per_min["tools"] == 0.0
+    assert out["excluding_telephony_per_minute"] == round(0.5 + 3.0 + 0.0366 + 0.85, 2)

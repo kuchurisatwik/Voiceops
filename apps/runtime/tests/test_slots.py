@@ -340,3 +340,24 @@ def test_english_service_names_in_telugu_or_devanagari_script():
     assert extract_service("క్లీనింగ్ కావాలి", cat, language="te-IN").value == "teeth cleaning"
     assert extract_service("मुझे रूट कनाल करवाना है", cat, language="hi-IN").value == "root canal treatment"
     assert extract_service("ఇంప్లాంట్స్ గురించి", cat, language="te-IN").value == "dental implants"
+
+
+_DENTAL = ["general dentistry", "dental cleanings", "root canals", "dental implants", "braces"]
+
+
+@pytest.mark.parametrize(("text", "service"), [
+    ("general", "general dentistry"), ("general please", "general dentistry"),
+    ("It's a dental clinic, so I want to Like it's general. service బాబు", "general dentistry"),
+])
+def test_one_word_that_names_exactly_one_service_answers_which_service(text, service):
+    """Replayed console call: asked "which service?" four times; "general" was the answer."""
+    hits = S.extract_all(text, today=None, catalogue=_DENTAL, language="en-IN", expecting="service")
+    assert hits.get("service") is not None and hits["service"].value == service
+
+
+@pytest.mark.parametrize(("text", "expecting"), [("dental", "service"), ("general", None),
+                                                 ("a general question about fees", None)])
+def test_a_generic_word_is_not_a_service_when_ambiguous_or_unasked(text, expecting):
+    """"dental" names three services; "general" when nobody asked which service is just a word."""
+    hits = S.extract_all(text, today=None, catalogue=_DENTAL, language="en-IN", expecting=expecting)
+    assert "service" not in hits

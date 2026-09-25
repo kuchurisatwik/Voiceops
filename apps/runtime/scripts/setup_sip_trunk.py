@@ -2,7 +2,7 @@
 
 Creates (idempotently) two things in your LiveKit project:
 
-  1. a SIP *inbound trunk*  - accepts calls that Exotel forwards over SIP
+  1. a SIP *inbound trunk*  - accepts calls your telephony provider forwards over SIP
   2. a SIP *dispatch rule*  - puts each inbound call in its own room and
      dispatches the "voiceops-inbound" agent (matching worker.py)
 
@@ -98,7 +98,7 @@ async def _run(numbers: list[str], dry_run: bool, allowed: list[str], username: 
                 ("allowed addresses " + ", ".join(allowed)) if allowed else "digest credentials (generated)")
             print(f"  trunk  name={TRUNK_NAME!r} secured by {guard}")
             print(f"  rule   name={RULE_NAME!r} -> room prefix {ROOM_PREFIX!r} -> agent {AGENT_NAME!r}")
-            print(f"\nGive Exotel this LiveKit SIP address (confirm in dashboard): {sip_addr}")
+            print(f"\nGive your provider this LiveKit SIP address (confirm in dashboard): {sip_addr}")
             return 0
 
         # --- ensure trunk ---
@@ -132,6 +132,39 @@ async def _run(numbers: list[str], dry_run: bool, allowed: list[str], username: 
         else:
             trunk_id = existing_trunk.sip_trunk_id
             print(f"\nInbound trunk already exists: {trunk_id}")
+            # How the trunk is secured changes as the provider is set up: it starts on generated
+            # credentials (nothing else is knowable yet) and tightens to the real number once one
+            # is bought — and some providers, Plivo among them, do not send digest credentials on
+            # inbound at all, so the credentials must come back off. The flags describe the state
+            # the trunk should end in, so re-running with --numbers actually moves it there.
+            if numbers or allowed or (username and password):
+                update = api.SIPInboundTrunkUpdate(
+                    numbers=numbers or [],
+                    allowed_addresses=allowed or [],
+                    auth_username=username or "",
+                    auth_password=password or "",
+                )
+                await lk.sip.update_inbound_trunk_fields(
+                    api.UpdateSIPInboundTrunkRequest(sip_trunk_id=trunk_id, update=update)
+                )
+                guard = ("numbers " + ", ".join(numbers)) if numbers else (
+                    ("allowed addresses " + ", ".join(allowed)) if allowed else "digest credentials")
+                print(f"  updated: now secured by {guard}")
+                dropped = [
+                    name for name, was, now in (
+                        ("digest credentials", existing_trunk.auth_username, username),
+                        ("its number list", list(existing_trunk.numbers), numbers),
+                        ("its address allowlist", list(existing_trunk.allowed_addresses), allowed),
+                    ) if was and not now
+                ]
+                if dropped:
+                    print("  removed " + ", ".join(dropped) +
+                          " - the provider must now match the restriction above")
+                if username and password:
+                    _save_to_env({"SIP_TRUNK_USERNAME": username, "SIP_TRUNK_PASSWORD": password})
+            else:
+                print("  (pass --numbers / --allowed-addresses / --username+--password to change "
+                      "how it is secured)")
 
         # --- ensure dispatch rule (routes to a per-call room + our agent) ---
         has_rule = any(r.name == RULE_NAME for r in rules)
@@ -155,7 +188,7 @@ async def _run(numbers: list[str], dry_run: bool, allowed: list[str], username: 
         else:
             print(f"Dispatch rule {RULE_NAME!r} already exists.")
 
-        print(f"\nDone. Give Exotel this LiveKit SIP address (confirm in dashboard): {sip_addr}")
+        print(f"\nDone. Give your provider this LiveKit SIP address (confirm in dashboard): {sip_addr}")
         return 0
     except Exception as exc:  # noqa: BLE001 - surface a clear message, do not traceback-dump
         print(f"\nLiveKit API call failed: {exc}")

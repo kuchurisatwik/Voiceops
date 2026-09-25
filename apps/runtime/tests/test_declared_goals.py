@@ -89,14 +89,14 @@ def test_unusable_goal_definitions_are_ignored():
 def test_order_taking_flow_end_to_end():
     tools = Tools()
     e = engine(tools=tools)
-    assert say(e, "I want to place an order") == "What would you like to order?"
-    assert say(e, "two chicken biryanis and a coke") == "How many?"  # free text captured as asked
+    assert P.undecorate(say(e, "I want to place an order")) == "What would you like to order?"
+    assert P.undecorate(say(e, "two chicken biryanis and a coke")) == "How many?"  # free text captured as asked
     assert e.state.slots["items"] == "two chicken biryanis and a coke"
-    assert say(e, "make it three") == "Cash or UPI?"
+    assert P.undecorate(say(e, "make it three")) == "Cash or UPI?"
     assert e.state.slots["quantity"] == "3"
-    assert say(e, "I'll pay by gpay") == "Where should we deliver?"
+    assert P.undecorate(say(e, "I'll pay by gpay")) == "Where should we deliver?"
     assert e.state.slots["payment"] == "UPI"
-    assert say(e, "Flat 4B, Sai Plaza, Kondapur") == "And your phone number, please?"
+    assert P.undecorate(say(e, "Flat 4B, Sai Plaza, Kondapur")) == "And your phone number, please?"
     line = say(e, "98480 12345")
     assert line == ("So that's 3 two chicken biryanis and a coke to Flat 4B, Sai Plaza, Kondapur, paying by UPI. "
                     "Shall I place it?")
@@ -112,12 +112,13 @@ def test_order_taking_flow_end_to_end():
 
 def test_items_named_in_the_opening_request_are_not_asked_again():
     e = engine()
-    assert say(e, "I want to order chicken biryani") == "How many?"
+    assert P.undecorate(say(e, "I want to order chicken biryani")) == "How many?"
     assert e.state.slots["items"] == "chicken biryani"
     e = engine()
-    assert say(e, "I'd like to place an order please") == "What would you like to order?"  # nothing to seed
+    # nothing to seed from, so it asks
+    assert P.undecorate(say(e, "I'd like to place an order please")) == "What would you like to order?"
     e = engine(language="te-IN")
-    assert say(e, "నాకు ఆర్డర్ చేయాలి") == "మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?"  # verb-final: always ask
+    assert P.undecorate(say(e, "నాకు ఆర్డర్ చేయాలి")) == "మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?"  # verb-final: always ask
 
 
 def test_saying_no_at_confirmation_lets_the_caller_fix_one_detail():
@@ -125,22 +126,35 @@ def test_saying_no_at_confirmation_lets_the_caller_fix_one_detail():
     for text in ("order please", "paneer biryani", "2", "cash", "MIG 12, Madhapur", "9848012345"):
         say(e, text)
     assert e.state.awaiting == "confirm_details"
-    assert say(e, "no") == P.phrase("en-IN", "which_detail")
+    assert say(e, "no") in P.variants("en-IN", "which_detail")
     line = say(e, "make it UPI")
     assert e.state.slots["payment"] == "UPI" and line.endswith("paying by UPI. Shall I place it?")
 
 
 def test_questions_follow_the_callers_language_and_fall_back_to_english():
     e = engine(language="te-IN")
-    assert say(e, "నాకు ఆర్డర్ చేయాలి") == "మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?"
-    assert say(e, "chicken biryani") == "How many?"          # no Telugu question configured -> English
+    assert P.undecorate(say(e, "నాకు ఆర్డర్ చేయాలి")) == "మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?"
+    assert P.undecorate(say(e, "chicken biryani")) == "How many?"          # no Telugu question configured -> English
     e = engine(language="hi-IN")
-    assert say(e, "mujhe order karna hai") == "आप क्या ऑर्डर करना चाहेंगे?"
+    assert P.undecorate(say(e, "mujhe order karna hai")) == "आप क्या ऑर्डर करना चाहेंगे?"
 
 
+# Until a business can really transfer a call (live_transfer), a hand-over is a callback request:
+# "please hold" followed by the call ending cut 13 of 144 replayed calls off with nothing recorded.
 def test_action_failure_still_retries_once_then_hands_over():
     tools = Tools(fail=True)
     e = engine(tools=tools)
+    for text in ("order please", "paneer biryani", "2", "cash", "MIG 12, Madhapur", "9848012345"):
+        say(e, text)
+    line = say(e, "yes")
+    assert line.startswith(P.phrase("en-IN", "handover_failed_action"))
+    assert [n for n, _ in tools.calls] == ["create_order", "create_order"]
+    assert e.state.goal == "lead_qualification" and not e.decision.end_call
+
+
+def test_action_failure_transfers_when_the_business_can_transfer_calls():
+    tools = Tools(fail=True)
+    e = engine(tools=tools, workflow={**ORDER_WORKFLOW, "live_transfer": True})
     for text in ("order please", "paneer biryani", "2", "cash", "MIG 12, Madhapur", "9848012345"):
         say(e, text)
     line = say(e, "yes")
@@ -156,8 +170,8 @@ def test_goal_without_an_action_tool_just_collects_and_confirms():
         "success": "Noted, someone from {topic} will call you.",
     }]}
     e = engine(workflow=wf)
-    assert say(e, "please call me back") == "What is it about?"
-    assert say(e, "billing") == "And your PIN code?"
+    assert P.undecorate(say(e, "please call me back")) == "What is it about?"
+    assert P.undecorate(say(e, "billing")) == "And your PIN code?"
     assert say(e, "five zero zero zero eight one").startswith("Noted, someone from billing will call you.")
     assert e.state.slots["pin"] == "500081" and e.state.completed
 
@@ -165,18 +179,20 @@ def test_goal_without_an_action_tool_just_collects_and_confirms():
 def test_receptionist_goals_keep_working_alongside_a_declared_goal():
     tools = Tools()
     e = engine(tools=tools)
-    assert say(e, "I want to book an appointment") == P.phrase("en-IN", "ask_service")
+    # Any of the phrasings: the receptionist does not ask the same way every time.
+    assert say(e, "I want to book an appointment") in P.variants("en-IN", "ask_service")
     assert e.state.goal == "book_appointment"
 
 
 def test_quantity_survives_speech_to_text_homophones_and_ignores_unit_numbers():
     e = engine()
     say(e, "I want to order chicken biryani")          # asks "How many?"
-    assert say(e, "To") == "Cash or UPI?"              # "Two" heard as "To"
+    assert P.undecorate(say(e, "To")) == "Cash or UPI?"              # "Two" heard as "To"
     assert e.state.slots["quantity"] == "2"
     e = engine()
     say(e, "I want to order chicken biryani")
-    assert say(e, "Flat 4B Sai Plaza") == P.phrase("en-IN", "reask", question="How many?")  # not a quantity
+    # not a quantity: it re-asks, in whichever of its phrasings comes next
+    assert P.undecorate(say(e, "Flat 4B Sai Plaza")) == "How many?"
     assert "quantity" not in e.state.slots
 
 
@@ -204,7 +220,7 @@ def test_the_longest_trigger_wins_between_two_declared_goals():
 
     tools = StatusTools()
     e = engine(tools=tools, workflow=STATUS_WORKFLOW)
-    assert say(e, "where is my order?") == "Your phone number?"     # not the order-taking goal
+    assert P.undecorate(say(e, "where is my order?")) == "Your phone number?"     # not the order-taking goal
     assert e.state.goal == "order_status"
     line = say(e, "9848012345")
     # The tool answered with a status but no eta: that sentence is left unsaid, not read with a gap.
@@ -222,4 +238,28 @@ def test_a_success_template_with_no_usable_field_falls_back_to_a_plain_confirmat
     e = engine(tools=BlankTools(), workflow=STATUS_WORKFLOW)
     say(e, "where is my order")
     line = say(e, "9848012345")
-    assert line.startswith(P.phrase("en-IN", "done_generic"))
+    assert any(line.startswith(v) for v in P.variants("en-IN", "done_generic"))
+
+
+# --- the caller asking to be answered in another language --------------------
+# From a real Hindi call: the caller asked three times for the price in English, got an English
+# sentence read out by a Hindi voice (so the number was still Hindi), and gave up.
+
+def test_asking_for_english_switches_the_conversation(engine_factory=None):
+    from voiceops_runtime.conversation.phrases import language_request
+
+    # Spoken English transcribed into Devanagari, which is what a Hindi-configured stream produces.
+    assert language_request("कैन यू प्लीज से द नंबर इन इंग्लिश?") == "en-IN"
+    assert language_request("आप English में बता पे करो।") == "en-IN"
+    assert language_request("can you say that in English") == "en-IN"
+    assert language_request("हिंदी में बताइए") == "hi-IN"
+    assert language_request("తెలుగులో చెప్పండి") == "te-IN"
+
+
+def test_merely_mentioning_a_language_is_not_a_request():
+    from voiceops_runtime.conversation.phrases import language_request
+
+    assert language_request("do you have english catalogues") is None
+    assert language_request("what is the price of the sofa") is None
+    assert language_request("") is None
+    assert language_request("x" * 400) is None

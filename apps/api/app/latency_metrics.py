@@ -52,7 +52,8 @@ def _stats(values: list[float]) -> dict:
 
 
 def _ttfa_stats(turns: list[dict]) -> dict:
-    vals = [t["ttfa_ms"] for t in turns if t.get("ttfa_ms") is not None]
+    # A negative wait is a measurement error (a late metric of another reply), never a fast turn.
+    vals = [t["ttfa_ms"] for t in turns if t.get("ttfa_ms") is not None and t["ttfa_ms"] >= 0]
     out = _stats(vals)
     out["under_target_pct"] = round(100 * sum(1 for v in vals if v <= TARGET_TTFA_MS) / len(vals), 1) if vals else None
     return out

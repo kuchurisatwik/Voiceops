@@ -85,14 +85,22 @@ MAX_GREETING_CHARS = 300
 DEFAULT_LANGUAGE = "en-IN"
 DEFAULT_VOICE = "ritu"
 ALLOWED_LANGUAGES = ("en-IN", "hi-IN", "te-IN")
-# Every speaker the Sarvam LiveKit plugin accepts for bulbul:v3 (its MODEL_SPEAKER_COMPATIBILITY
-# table). Voices that only exist on bulbul:v2 (anushka, manisha, vidya, arya, abhilash, karun,
-# hitesh) are rejected by the plugin, so they are deliberately absent.
+# Speakers Sarvam's bulbul:v3 service accepts (its own list, 2026-09-25). The LiveKit plugin's table
+# still had "amelia" and "sophia", which the service refuses: a demo made with either failed on its
+# first word. Voices that only exist on bulbul:v2 (anushka, abhilash, ...) are absent too.
 FEMALE_VOICES = ("ritu", "pooja", "simran", "kavya", "ishita", "shreya", "priya", "neha", "roopa",
-                 "amelia", "sophia", "suhani", "rupali", "tanya", "shruti", "kavitha")
+                 "suhani", "rupali", "tanya", "shruti", "kavitha")
 MALE_VOICES = ("shubh", "rahul", "amit", "ratan", "rohan", "dev", "manan", "sumit", "aditya", "kabir",
                "varun", "aayan", "ashutosh", "advait")
 ALLOWED_VOICES = FEMALE_VOICES + MALE_VOICES
+# How the voice delivers the words. Offered as named levels because the underlying TTS floats mean
+# nothing to someone filling in a form, and an out-of-range number degrades a call rather than
+# failing loudly. Pace is the synthesiser's speaking rate; expressiveness is its temperature, which
+# governs how much the delivery varies - flat reads steady and clerical, lively reads animated.
+PACE_LEVELS = {"slow": 0.8, "normal": 1.0, "fast": 1.2}
+EXPRESSIVENESS_LEVELS = {"flat": 0.3, "balanced": 0.7, "lively": 1.0}
+DEFAULT_PACE = "normal"
+DEFAULT_EXPRESSIVENESS = "balanced"
 # The gateway tools every demo agent gets: (name, handler kind, required arguments,
 # description). The calendar tools are backed by the demo org's own ``appointments``
 # rows, so a booking made on one demo call is honoured on the next.
@@ -151,6 +159,8 @@ class DemoInput:
     categories: dict[str, str] = field(default_factory=dict)  # category -> non-empty text
     language: str = DEFAULT_LANGUAGE
     voice: str = DEFAULT_VOICE
+    pace: str = DEFAULT_PACE
+    expressiveness: str = DEFAULT_EXPRESSIVENESS
     greeting: str | None = None
     contact_email: str | None = None
 
@@ -221,6 +231,17 @@ def validate_demo_input(payload: dict) -> DemoInput:
     voice = voice.strip().lower() if isinstance(voice, str) else ""
     if voice not in ALLOWED_VOICES:
         raise DemoValidationError("unsupported_voice", f"Voice must be one of: {', '.join(ALLOWED_VOICES)}.")
+    pace = payload.get("pace") or DEFAULT_PACE
+    pace = pace.strip().lower() if isinstance(pace, str) else ""
+    if pace not in PACE_LEVELS:
+        raise DemoValidationError("unsupported_pace", f"Pace must be one of: {', '.join(PACE_LEVELS)}.")
+    expressiveness = payload.get("expressiveness") or DEFAULT_EXPRESSIVENESS
+    expressiveness = expressiveness.strip().lower() if isinstance(expressiveness, str) else ""
+    if expressiveness not in EXPRESSIVENESS_LEVELS:
+        raise DemoValidationError(
+            "unsupported_expressiveness",
+            f"Expressiveness must be one of: {', '.join(EXPRESSIVENESS_LEVELS)}.",
+        )
     greeting = payload.get("greeting")
     greeting = greeting.strip() if isinstance(greeting, str) else ""
     if len(greeting) > MAX_GREETING_CHARS:
@@ -238,6 +259,8 @@ def validate_demo_input(payload: dict) -> DemoInput:
         categories=ordered,
         language=language,
         voice=voice,
+        pace=pace,
+        expressiveness=expressiveness,
         greeting=greeting or None,
         contact_email=email or None,
     )
@@ -250,9 +273,8 @@ def build_prompt(business_name: str, greeting: str | None, language: str) -> str
     prompt = (
         f"You are the warm, efficient AI voice receptionist for {business_name}. "
         "Reply in the SAME language the caller speaks - English, Hindi, or Telugu - in 1-2 short, "
-        f"natural sentences. Answer questions about {business_name} from the clinic profile you are given; "
-        "if something is not in it, say you will check with the team and offer to take a message. "
-        "Never give medical advice. This is a short demo call, so keep answers concise."
+        "natural sentences. Never give medical, legal or financial advice. "
+        "This is a short demo call, so keep answers concise."
     )
     if greeting:
         prompt += f' Open the conversation with this greeting: "{greeting}"'
@@ -327,8 +349,7 @@ def pack_jobs(business_name: str, categories: dict[str, str]) -> tuple[list[dict
     first call with nothing to connect; the console can point it at their own system later.
     Returns ``([goal, ...], [(tool_name, record_kind), ...])`` and is silent when nothing matches.
     """
-    text = " ".join([business_name, *categories.values()])
-    key = suggest_pack(text)
+    key = suggest_pack(" ".join(categories.values()), name=business_name)
     pack = get_pack(key) if key else None
     if pack is None:
         return [], []
@@ -438,6 +459,8 @@ def provision_demo(
             prompt=build_prompt(inp.business_name, inp.greeting, inp.language),
             model_config_json=json.dumps(MODEL_SETTINGS),
             voice_config_json=json.dumps({**VOICE_SETTINGS, "speaker": inp.voice, "language": inp.language,
+                                          "pace": PACE_LEVELS[inp.pace],
+                                          "temperature": EXPRESSIVENESS_LEVELS[inp.expressiveness],
                                           "greeting": inp.greeting}),
             rules_json=json.dumps({"tool_names": [name for name, *_ in tool_specs], "knowledge_base_id": kb.id}),
             workflow_json=json.dumps({

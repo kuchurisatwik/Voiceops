@@ -7,6 +7,7 @@ defaults below cover the clinic use cases and are used when the workflow is abse
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 GOAL_BOOK = "book_appointment"
@@ -184,7 +185,44 @@ class Workflow:
     # Deterministic answers for the questions every clinic gets (hours, address, prices...).
     facts: dict[str, str] = field(default_factory=dict)
     max_turns: int = 24
+    # Whether a call can really be put through to a person (SIP REFER to a staff number). Until a
+    # business has that, "transfer" means taking a callback request - never "please hold" and a
+    # call that simply ends.
+    live_transfer: bool = False
     profile: str = ""                   # what the receptionist knows about the business (prose)
+    # What a receptionist offers once a question is answered: "book" an appointment (clinics), or
+    # have someone "callback" (insurers, showrooms, sales lines - no appointment book behind them).
+    next_step: str = "book"
+
+
+# What a stored services list is left with once the prose it was cut from is taken out. Lists were
+# derived from a business's notes by splitting sentences on commas and "and"; SecureShield's came out
+# as "health", "families", "four main insurance categories: health insurance", "pre" ..., and was
+# read aloud verbatim for 21-25 s. Stored lists do not change when the derivation is fixed, so the
+# runtime cleans what it is given.
+_PEOPLE_TAIL = re.compile(
+    r"\s+(?:to|for)\s+(?:individuals|families|customers|clients|patients|people|everyone|all)\b.*$", re.I)
+_LEADING_DET = re.compile(r"^(?:a|an|the|our)\s+", re.I)
+_JUNK_ITEMS = frozenset(("families", "individuals", "customers", "more", "etc", "others", "pre", "post", "much more"))
+_GENERIC_WORDS = frozenset(("products", "product", "services", "service", "plans", "categories", "options"))
+
+
+def clean_catalogue(items: list[str]) -> list[str]:
+    """Services a receptionist can read out: no prose fragments, labels, numbers or near-duplicates."""
+    cleaned: list[str] = []
+    for raw in items:
+        item = _LEADING_DET.sub("", _PEOPLE_TAIL.sub("", raw.rsplit(":", 1)[-1]).strip(" .,;-"))
+        words = item.split()
+        if (len(item) <= 3 or len(words) > 4 or item.lower() in _JUNK_ITEMS or re.search(r"\d", item)
+                or item.lower() in (c.lower() for c in cleaned)):
+            continue
+        cleaned.append(item)
+
+    def core(entry: str) -> set[str]:
+        return {w for w in entry.lower().split() if w not in _GENERIC_WORDS}
+    # "health" when "health insurance" is listed; "life insurance products" beside "term life insurance".
+    return [c for c in cleaned
+            if not any(c != other and core(c) and core(c) < core(other) for other in cleaned)]
 
 
 def workflow_from_config(config: dict | None) -> Workflow:
@@ -219,12 +257,18 @@ def workflow_from_config(config: dict | None) -> Workflow:
         )
     services = config.get("services")
     if isinstance(services, list):
-        wf.services = [str(s) for s in services if str(s).strip()]
+        wf.services = clean_catalogue([str(s) for s in services if str(s).strip()])
     facts = config.get("facts")
     if isinstance(facts, dict):
         wf.facts = {str(k): str(v) for k, v in facts.items() if str(v).strip()}
     if isinstance(config.get("max_turns"), int) and config["max_turns"] > 0:
         wf.max_turns = config["max_turns"]
+    wf.live_transfer = config.get("live_transfer") is True
+    step = config.get("next_step")
+    if step in ("book", "callback"):
+        wf.next_step = step
+    elif wf.primary_goal == GOAL_LEAD:
+        wf.next_step = "callback"
     if isinstance(config.get("profile"), str) and config["profile"].strip():
         wf.profile = config["profile"].strip()[:1200]
     return wf

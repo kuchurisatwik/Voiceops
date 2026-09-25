@@ -36,21 +36,30 @@ class PricingConfig:
     mutating a shared one (supports historical accuracy per ADR-0005).
     """
 
-    # Illustrative Sarvam defaults (configuration, not permanent assumptions).
+    # Verified against Sarvam's published pricing page on 2026-09-13.
+    # Speech-to-text: INR 30/hour, billed per second and rounded up per request.
     stt_inr_per_hour: float = 30.0
+    # Text-to-speech, bulbul:v3: INR 30 per 10,000 characters, rounded up per request.
+    # (bulbul:v2 is half that, but v3 is what the worker runs.)
     tts_inr_per_10k_chars: float = 30.0
-    # LLM defaults reflect current published Sarvam chat rates (105b family:
-    # ~INR 4 input / ~INR 16 output per 1M). The fast default model is
-    # sarvam-105b-conversations; sarvam-105b is the policy-gated reasoning
-    # fallback. Per-tenant/model overrides apply (ADR-0005).
-    llm_inr_per_million_input_tokens: float = 4.0
-    llm_inr_per_million_output_tokens: float = 16.0
+    # Sarvam 105B / 105B Chat: INR 29.28 in, INR 73.2 out per 1M tokens. These were previously
+    # 4.0 and 16.0, which understated the model by 7.3x and 4.6x - the figures predated Sarvam's
+    # current published rates. The worker runs sarvam-105b-conversations, billed at the 105B rate.
+    # Sarvam also publishes a 25-65% discount for cached input that is deliberately NOT modelled:
+    # counting a discount we have not confirmed we receive would understate cost again.
+    llm_inr_per_million_input_tokens: float = 29.28
+    llm_inr_per_million_output_tokens: float = 73.2
     # Telephony and infra are provider/region dependent. Defaults (2026-09): an Indian inbound
     # SIP trunk minute ~INR 1.0; "infra" = LiveKit Cloud agent-session minute (~$0.01) plus the
     # worker's own compute, ~INR 0.85 (USD 0.01 at 85 INR). Override per deployment with APP_PRICING_* or per tenant.
     telephony_inr_per_minute: float = 1.0
     infra_inr_per_minute: float = 0.85
-    tool_inr_per_invocation: float = 0.2
+    # Zero by default, because the built-in tools cost us nothing per call: booking, lookup and
+    # record write to our own database, and a webhook calls the tenant's own endpoint. The 0.2
+    # that stood here was an unfounded placeholder that put ~INR 0.06/min of imaginary cost on
+    # every dashboard. A tenant whose tool calls a metered third-party API should set a real rate
+    # per tenant (provider_configs) or per deployment (APP_PRICING_TOOL_INR_PER_INVOCATION).
+    tool_inr_per_invocation: float = 0.0
 
     def with_overrides(self, **overrides: float) -> PricingConfig:
         """Return a new config with some rates overridden (per-tenant rates)."""

@@ -43,11 +43,35 @@ jobs:
       - name: Run tests
         run: pytest -v
 
+  # The conversation engine decides what every caller hears: bookings, callbacks, hand-overs,
+  # languages. Its tests used to run only on a laptop, so nothing stopped a regression reaching
+  # calls (production-readiness audit, 2026-09-24).
+  runtime-tests:
+    name: Runtime tests (conversation engine, worker contracts)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies (the LiveKit versions the worker runs on)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,livekit]" "livekit-agents==1.7.0" "livekit-plugins-sarvam==1.7.0" \
+            "livekit-plugins-silero==1.7.0" "livekit-plugins-openai==1.7.0"
+      - name: Lint
+        run: ruff check .
+      - name: Run tests
+        run: pytest -q
+
   # Deployment to staging is wired up in Phase 1 once the container target exists.
-  # The gate is: both jobs above must pass before any deploy runs.
+  # The gate is: every job above must pass before any deploy runs.
   deploy-staging:
     name: Deploy to staging (placeholder)
-    needs: [secret-scan, api-tests]
+    needs: [secret-scan, api-tests, runtime-tests]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

@@ -26,7 +26,9 @@ def test_short_secret_rejected_in_production():
 
 
 def test_strong_secret_accepted_in_production():
-    s = Settings(environment="production", secret_key="x" * 48)
+    # Production must set every signing secret (see test_production_guards.py).
+    s = Settings(environment="production", secret_key="x" * 48, internal_event_secret="y" * 48,
+                 recording_url_secret="z" * 48)
     assert s.is_production_like is True
 
 

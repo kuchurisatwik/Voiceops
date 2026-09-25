@@ -141,8 +141,8 @@ class _Tools:
         return {"status": "succeeded", "output": {"ok": True}}
 
 
-def _engine(search, tools=None) -> ConversationEngine:
-    return ConversationEngine(workflow_from_config(None), language="en-IN", today=datetime.date(2026, 9, 5),
+def _engine(search, tools=None, workflow=None) -> ConversationEngine:
+    return ConversationEngine(workflow_from_config(workflow), language="en-IN", today=datetime.date(2026, 9, 5),
                               run_tool=tools or _Tools(), search=search)
 
 
@@ -152,7 +152,9 @@ def _say(engine: ConversationEngine, utterance: str) -> str:
     return asyncio.run(run())
 
 
-_DEFLECTION = P.phrase("en-IN", "no_info")
+# Without live transfer (the default) the offer is a message only - never "connect you to someone",
+# which the receptionist cannot do.
+_DEFLECTION = P.phrase("en-IN", "no_info_msg")
 
 
 def test_no_knowledge_base_response_is_preserved():
@@ -163,8 +165,17 @@ def test_no_knowledge_base_response_is_preserved():
     e = _engine(search=None)
     spoken = _say(e, "what are your opening hours?")
     assert spoken == _DEFLECTION
-    assert "message" in spoken and "connect" in spoken
+    # Without a live transfer the honest offer is a message the team calls back on.
+    assert "message" in spoken and "call you back" in spoken and "connect" not in spoken
     assert e.decision.kind == "say"  # never handed to the model to guess
+    assert e.state.awaiting == "offer_message"  # a "yes" to the offer starts taking the message
+
+
+def test_no_knowledge_base_offer_includes_a_person_when_the_business_can_transfer():
+    e = _engine(search=None, workflow={"live_transfer": True})
+    spoken = _say(e, "what are your opening hours?")
+    assert spoken == P.phrase("en-IN", "no_info")
+    assert "message" in spoken and "connect" in spoken
 
 
 def test_empty_result_deflection_is_preserved():
@@ -187,17 +198,29 @@ def test_backend_failure_deflection_is_preserved():
     assert _say(e, "do you accept insurance?") == _DEFLECTION
     # ...and the deflection's own offers work: a message is taken as a lead.
     follow_up = _say(e, "please take a message")
-    assert follow_up == P.phrase("en-IN", "ask_customer_name")
+    # The deflection offers a message, so "please take a message" accepts it and is acknowledged
+    # ("Got it. May I have your name?"); the contract is that the name is asked for next.
+    assert P.undecorate(follow_up) in P.variants("en-IN", "ask_customer_name")
 
 
 def test_explicit_human_transfer_is_preserved():
-    """Req 3.1: an explicit request for a person still routes to a human transfer."""
+    """Req 3.1: an explicit request for a person still routes to a human transfer - for a business
+    that can transfer calls. Without live_transfer it becomes a callback (next test)."""
     assert 'if name == "transfer_to_human":' in _WORKER_SRC
     assert '"human.transfer_requested"' in _WORKER_SRC
     tools = _Tools()
-    e = _engine(search=None, tools=tools)
+    e = _engine(search=None, tools=tools, workflow={"live_transfer": True})
     spoken = _say(e, "I want to talk to a person")
     assert spoken == P.phrase("en-IN", "transfer")
     assert [name for name, _ in tools.calls] == ["transfer_to_human"]
     assert e.decision.kind == "transfer" and e.decision.end_call
     assert e.outcome() == "human_transfer"
+
+
+def test_without_live_transfer_a_person_request_is_an_honest_callback():
+    """No SIP transfer exists yet, so 'please hold' would cut the caller off with nothing kept."""
+    tools = _Tools()
+    e = _engine(search=None, tools=tools)
+    spoken = _say(e, "I want to talk to a person")
+    assert spoken.startswith(P.phrase("en-IN", "handover_person"))
+    assert not tools.calls and not e.decision.end_call

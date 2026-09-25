@@ -91,3 +91,31 @@ def resolve_identity(
         demo_session_id=_text(meta.get("demo_session_id")) or None,
         language=_text(meta.get("language")) or None,
     )
+
+
+def route_phone_call(looked_up: dict | None, *, last_known: dict | None, env_org: str,
+                     env_agent: str) -> dict | None:
+    """Who answers a phone call, from the control plane's answer about the dialled number.
+
+    ``looked_up`` is that answer: the route, ``{}`` when the number is not routed to anyone, or
+    ``None`` when the control plane could not be asked. ``last_known`` is the route it last gave
+    for this number. Returns ``{"organization_id", "agent_id", "knowledge_base_id", "source"}``,
+    or ``None`` when the call must not be answered as any business.
+
+    The configured default answers only a number the control plane says is not routed (the
+    operator's choice for a single-business setup). It never answers because the lookup failed:
+    then the caller may belong to any business, and answering as the default would book them
+    into the wrong one.
+    """
+    def route(found: dict, source: str) -> dict:
+        return {"organization_id": _text(found.get("organization_id")), "agent_id": _text(found.get("agent_id")),
+                "knowledge_base_id": _text(found.get("knowledge_base_id")), "source": source}
+
+    if looked_up:
+        return route(looked_up, "number")
+    if looked_up is None:
+        return route(last_known, "number_cached") if last_known else None
+    if _text(env_org) and _text(env_agent):
+        return {"organization_id": _text(env_org), "agent_id": _text(env_agent), "knowledge_base_id": "",
+                "source": "env"}
+    return None

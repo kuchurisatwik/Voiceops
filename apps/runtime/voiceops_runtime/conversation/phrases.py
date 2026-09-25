@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+from voiceops_runtime.conversation.loanwords import to_english
+
 EN, HI, TE = "en-IN", "hi-IN", "te-IN"
 
 _WEEKDAY = {
@@ -27,18 +29,36 @@ _RELATIVE = {
     TE: {0: "ఈరోజు", 1: "రేపు", 2: "ఎల్లుండి"},
 }
 
-PHRASES: dict[str, dict[str, str]] = {
+# A value may be one string or several. Several means the receptionist has more than one way of
+# saying it, which is most of why a person sounds like a person and a script does not: the second
+# time you are asked something, a human does not use the identical sentence. Variants rotate rather
+# than being picked at random, so a call never repeats itself and a test can predict the order.
+PHRASES: dict[str, dict[str, str | tuple[str, ...]]] = {
     EN: {
         "greeting": "Hello! How can I help you today?",
-        "ask_service": "Sure. Which service do you need?",
-        "ask_date": "What day would you prefer?",
-        "ask_time": "What time works best for you?",
-        "ask_customer_name": "May I have your name, please?",
-        "ask_phone_number": "And a phone number to confirm the booking?",
+        # Bare questions. The opener is added separately when the turn earned one, so a variant
+        # that carried its own would produce "Sure. Of course. What were you looking to book?".
+        "ask_service": ("Which service do you need?",
+                        "What were you looking to book?",
+                        "What do you need booked?"),
+        "ask_date": ("What day would you prefer?",
+                     "Which day suits you?",
+                     "What day were you thinking?"),
+        "ask_time": ("What time works best for you?",
+                     "And what time suits you?",
+                     "Any particular time?"),
+        "ask_customer_name": ("May I have your name, please?",
+                              "Could I take your name?",
+                              "And your name?"),
+        "ask_phone_number": ("And a phone number to confirm the booking?",
+                             "What number should we reach you on?",
+                             "Could I get a contact number?"),
         "ask_booking_id": "Please tell me your booking ID.",
-        "ask_need": "Sure. What is this regarding?",
-        "reask": "Sorry, I didn't catch that. {question}",
-        "checking": "Let me check that.",
+        "ask_need": "What is this regarding?",
+        "reask": ("Sorry, I didn't catch that. {question}",
+                  "Sorry, could you say that again? {question}",
+                  "I missed that, apologies. {question}"),
+        "checking": ("Let me check that.", "One moment, let me look.", "Let me pull that up."),
         "available": "{time} on {date} is available. Shall I book it?",
         "slot_taken": "{time} is already taken. I have {slots}. Which one works for you?",
         "no_slots": "There are no open slots on {date}. Would another day work?",
@@ -53,13 +73,59 @@ PHRASES: dict[str, dict[str, str]] = {
         "cancelled": "Your appointment on {date} at {time} is cancelled.",
         "booking_not_found": "I couldn't find a booking with that ID. Could you check it and tell me again?",
         "lead_taken": "Thank you, {name}. Our team will call you back on {phone} shortly.",
+        "ask_callback_number": ("Which number should our team call you back on?",
+                                "And the best number to call you on?"),
+        "before_you_go": "Just before you go - {question}",
+        "offer_callback_at_bye": "Before you go - shall our team call you back on {phone} to finish this?",
+        "still_here": "Yes, I'm here.",
+        "bye_no_number": ("No problem. Without a number our team can't call you back, so do call us "
+                          "again anytime. Goodbye!"),
+        # There is no live transfer yet: a hand-over is a callback request, said honestly.
+        # Offers, not promises: nothing is promised until take_message has saved it.
+        "handover_person": ("I can't put you through to someone right now, but if you give me your details, "
+                            "our team can call you back."),
+        "handover_trouble": "I'm having trouble with this. If you give me your details, our team can call you back.",
+        "handover_failed_action": ("I couldn't complete that just now. If you give me your details, our team "
+                                   "can sort it out."),
+        "handover_person_known": "I can't put you through to someone right now.",
+        "handover_trouble_known": "I'm having trouble with this.",
+        "handover_failed_action_known": "I couldn't complete that just now.",
+        "callback_already_taken": "Our team already has your request and will call you back on {phone}.",
+        "callback_declined": "No problem, I won't pass anything on. Is there anything else I can help with?",
+        "bye_no_callback": "No problem. I haven't passed anything on, so do call us again anytime. Goodbye!",
+        "no_info_msg": ("I don't have that information with me. I can take a message and have our team call you "
+                        "back. Would you like that?"),
+        "no_upcoming_msg": ("I couldn't find an upcoming appointment for this number. I can take a message and "
+                            "have our team call you back. Would you like that?"),
+        "message_failed": ("I'm sorry, I couldn't save your details just now. Please call us again in a "
+                           "little while. Goodbye!"),
+        "confirm_callback_number": "Shall our team call you back on the number you're calling from, ending {last4}?",
+        "lead_taken_anon": "Thank you. Our team will call you back on {phone} shortly.",
         "transfer": "I'll connect you to a team member now. Please hold.",
-        "anything_else": "Is there anything else I can help with?",
+        "anything_else": ("Is there anything else I can help with?",
+                          "Anything else I can do for you?",
+                          "Was there anything else?"),
         "offer_booking": "We do {service}. Would you like to book an appointment?",
+        "services_are": "We offer {services}. Would you like to book an appointment?",
+        "services_list": "We offer {services}.",
+        "services_are_which": "We offer {services}. Which one would you like to know about?",
+        "offer_booking_callback": "We do {service}. Would you like our team to call you back with the details?",
+        # The engine's own offers. Only the engine offers a call back: it waits for the answer and a
+        # yes takes the name and number. The model used to promise one and nothing was recorded.
+        "offer_callback": "Would you like our team to call you back with the details?",
+        "offer_callback_goodbye": "Before you go - shall one of our advisors call you with the full details?",
+        "we_do": "We do {service}.",
+        "offer_booking_plain": "Would you like to book an appointment?",
+        "no_info_plain": "I don't have those details with me right now.",
+        "offer_callback_promised": "Before you go - shall I have our team call you back about this?",
+        # A short receipt before the next question, so the caller hears they were understood
+        # rather than being walked down a form. Said only when the turn actually moved forward.
+        "got_it": ("Got it.", "Perfect.", "Right.", "Sure.", "Okay."),
         "goodbye": "Thank you for calling. Goodbye!",
         "bye_incomplete": "No problem. Nothing has been booked yet, so do call us back anytime. Goodbye!",
         "repeat": "Sure. {last}",
         "thanks": "You're welcome. Anything else?",
+        "what_else": ("Sure, go ahead.", "Of course, what else can I help with?"),
         "hours": "{hours}",
         "address": "{address}",
         "unknown": ("I can help you book, reschedule or cancel an appointment, or answer questions about the "
@@ -67,8 +133,10 @@ PHRASES: dict[str, dict[str, str]] = {
         "escalate": "I'm having trouble completing this. Let me connect you to a team member.",
         "no_info": ("I don't have that information with me. I can take a message for the team or connect "
                     "you to someone. Which would you like?"),
-        "check_with_team": "I'll check that with the team and get back to you. Can I take a message?",
+        "check_with_team": ("I don't have that detail with me right now. Would you like our team to call you back "
+                            "about it?"),
         "confirm_phone": "Your number is {phone}, correct?",
+        "number_is": "Your number is {phone}.",
         "phone_incomplete": "I got only part of the number. Could you say all ten digits, please?",
         "resume": "Now, {question}",
         "corrected": "Got it, {value}.",
@@ -81,15 +149,29 @@ PHRASES: dict[str, dict[str, str]] = {
     },
     HI: {
         "greeting": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
-        "ask_service": "ज़रूर। आपको कौन सी सेवा चाहिए?",
-        "ask_date": "आप किस दिन आना चाहेंगे?",
-        "ask_time": "कौन सा समय ठीक रहेगा?",
-        "ask_customer_name": "आपका नाम क्या है?",
-        "ask_phone_number": "बुकिंग कन्फ़र्म करने के लिए आपका फ़ोन नंबर बताइए।",
+        # Bare, like the English ones: a built-in "ज़रूर।" plus an added "ठीक है।" is two openers.
+        "ask_service": ("आपको कौन सी सर्विस चाहिए?",
+                        "क्या बुक करवाना है?",
+                        "किस चीज़ के लिए बुकिंग चाहिए?"),
+        "ask_date": ("आप किस दिन आना चाहेंगे?",
+                     "कौन सा दिन ठीक रहेगा?",
+                     "कौन सी डेट सोच रहे हैं?"),
+        "ask_time": ("कौन सा समय ठीक रहेगा?",
+                     "कितने बजे का टाइम चाहिए?",
+                     "कोई टाइम सोचा है?"),
+        "ask_customer_name": ("आपका नाम क्या है?",
+                              "आपका नाम बता दीजिए?",
+                              "और आपका नाम?"),
+        "ask_phone_number": ("बुकिंग कन्फ़र्म करने के लिए आपका फ़ोन नंबर बताइए।",
+                             "आपका फ़ोन नंबर बता दीजिए?",
+                             "किस नंबर पर कॉल करें?"),
         "ask_booking_id": "कृपया अपना बुकिंग आईडी बताइए।",
-        "ask_need": "ज़रूर। यह किस बारे में है?",
-        "reask": "माफ़ कीजिए, मैं समझ नहीं पाई। {question}",
-        "checking": "मैं देखती हूँ।",
+        "ask_need": "यह किस बारे में है?",
+        "reask": ("माफ़ कीजिए, मैं समझ नहीं पाई। {question}",
+                  "माफ़ कीजिए, ज़रा दोबारा बताइएगा? {question}",
+                  "सुन नहीं पाई, माफ़ कीजिए। {question}"),
+        "checking": ("मैं देखती हूँ।", "एक मिनट, चेक करती हूँ।",
+                     "ज़रा देखती हूँ।"),
         "available": "{date} {time} उपलब्ध है। बुक कर दूँ?",
         "slot_taken": "{time} पहले से बुक है। {slots} खाली हैं। कौन सा ठीक रहेगा?",
         "no_slots": "{date} कोई स्लॉट खाली नहीं है। कोई और दिन चलेगा?",
@@ -104,20 +186,54 @@ PHRASES: dict[str, dict[str, str]] = {
         "cancelled": "आपका {date} {time} का अपॉइंटमेंट रद्द कर दिया गया है।",
         "booking_not_found": "इस आईडी से कोई बुकिंग नहीं मिली। कृपया जाँच कर फिर से बताइए।",
         "lead_taken": "धन्यवाद, {name}। हमारी टीम आपको {phone} पर जल्द कॉल करेगी।",
+        "ask_callback_number": ("हमारी टीम आपको किस नंबर पर कॉल करे?", "आपको किस नंबर पर कॉल करें?"),
+        "before_you_go": "एक मिनट, {question}",
+        "offer_callback_at_bye": "जाने से पहले - क्या हमारी टीम आपको {phone} पर कॉल करके इसे पूरा कर दे?",
+        "still_here": "जी, मैं यहीं हूँ।",
+        "bye_no_number": "कोई बात नहीं। नंबर के बिना हमारी टीम आपको कॉल नहीं कर पाएगी, जब चाहें फिर कॉल कर लीजिए। नमस्ते!",
+        "handover_person": "अभी मैं आपको किसी से जोड़ नहीं सकती, पर आप अपनी जानकारी दें तो हमारी टीम आपको वापस कॉल कर सकती है।",
+        "handover_trouble": "मुझे इसमें दिक्कत हो रही है। आप अपनी जानकारी दें तो हमारी टीम आपको कॉल कर सकती है।",
+        "handover_failed_action": "अभी यह पूरा नहीं हो पाया। आप अपनी जानकारी दें तो हमारी टीम इसे देख लेगी।",
+        "handover_person_known": "अभी मैं आपको किसी से जोड़ नहीं सकती।",
+        "handover_trouble_known": "मुझे इसमें दिक्कत हो रही है।",
+        "handover_failed_action_known": "अभी यह पूरा नहीं हो पाया।",
+        "callback_already_taken": "हमारी टीम के पास आपकी रिक्वेस्ट है, वे आपको {phone} पर कॉल करेंगे।",
+        "callback_declined": "कोई बात नहीं, मैं कुछ आगे नहीं भेजूँगी। और कुछ मदद चाहिए?",
+        "bye_no_callback": "कोई बात नहीं। मैंने कुछ आगे नहीं भेजा है, जब चाहें फिर कॉल कीजिए। नमस्ते!",
+        "no_info_msg": "यह जानकारी मेरे पास नहीं है। मैं संदेश ले लेती हूँ, हमारी टीम आपको वापस कॉल करेगी। ठीक रहेगा?",
+        "no_upcoming_msg": ("इस नंबर पर कोई आने वाला अपॉइंटमेंट नहीं मिला। मैं संदेश ले लेती हूँ, हमारी टीम आपको वापस "
+                            "कॉल करेगी। ठीक रहेगा?"),
+        "message_failed": "माफ़ कीजिए, अभी आपकी जानकारी सेव नहीं हो पाई। थोड़ी देर बाद फिर कॉल कीजिए। नमस्ते!",
+        "confirm_callback_number": "क्या हमारी टीम आपको इसी नंबर पर कॉल करे, जिसके आख़िरी अंक {last4} हैं?",
+        "lead_taken_anon": "धन्यवाद। हमारी टीम आपको {phone} पर जल्द कॉल करेगी।",
         "transfer": "मैं आपको टीम के सदस्य से जोड़ती हूँ। कृपया होल्ड करें।",
-        "anything_else": "और कुछ मदद चाहिए?",
+        "anything_else": ("और कुछ मदद चाहिए?", "और कुछ?",
+                          "कुछ और चाहिए आपको?"),
         "offer_booking": "{service} हमारे यहाँ होता है। क्या अपॉइंटमेंट बुक कर दूँ?",
+        "services_are": "हमारे यहाँ {services} होते हैं। क्या अपॉइंटमेंट बुक कर दूँ?",
+        "services_list": "हमारे यहाँ {services} होते हैं।",
+        "services_are_which": "हमारे यहाँ {services} होते हैं। इनमें से किसके बारे में जानना चाहेंगे?",
+        "offer_booking_callback": "{service} हमारे यहाँ है। क्या हमारी टीम आपको कॉल करके पूरी जानकारी दे?",
+        "offer_callback": "क्या हमारी टीम आपको कॉल करके इसकी पूरी जानकारी दे?",
+        "offer_callback_goodbye": "जाने से पहले - क्या हमारे सलाहकार आपको कॉल करके पूरी जानकारी दें?",
+        "we_do": "{service} हमारे यहाँ है।",
+        "offer_booking_plain": "क्या अपॉइंटमेंट बुक कर दूँ?",
+        "no_info_plain": "यह जानकारी अभी मेरे पास नहीं है।",
+        "offer_callback_promised": "जाने से पहले - क्या हमारी टीम आपको इस बारे में कॉल कर ले?",
+        "got_it": ("ठीक है।", "जी।", "बिलकुल।", "अच्छा।"),
         "goodbye": "कॉल करने के लिए धन्यवाद। नमस्ते!",
         "bye_incomplete": "ठीक है। अभी कोई बुकिंग नहीं हुई है, जब चाहें फिर कॉल कर लें। नमस्ते!",
         "repeat": "ज़रूर। {last}",
         "thanks": "आपका स्वागत है। और कुछ?",
+        "what_else": ("जी, बताइए।", "जी, और क्या मदद कर सकती हूँ?"),
         "hours": "{hours}",
         "address": "{address}",
         "unknown": "मैं अपॉइंटमेंट बुक, बदलने या रद्द करने में, और क्लिनिक के बारे में सवालों में मदद कर सकती हूँ। बताइए?",
         "escalate": "मुझे यह पूरा करने में दिक्कत हो रही है। मैं आपको टीम के सदस्य से जोड़ती हूँ।",
         "no_info": "यह जानकारी मेरे पास नहीं है। मैं टीम के लिए संदेश ले सकती हूँ या आपको किसी से जोड़ सकती हूँ। क्या करूँ?",
-        "check_with_team": "मैं यह टीम से पता करके बताती हूँ। क्या मैं संदेश ले लूँ?",
+        "check_with_team": "यह जानकारी अभी मेरे पास नहीं है। क्या हमारी टीम आपको इस बारे में कॉल करे?",
         "confirm_phone": "आपका नंबर {phone} है, सही?",
+        "number_is": "आपका नंबर {phone} है।",
         "phone_incomplete": "नंबर पूरा नहीं आया। कृपया पूरे दस अंक बताइए।",
         "resume": "अब, {question}",
         "corrected": "ठीक है, {value}।",
@@ -130,15 +246,29 @@ PHRASES: dict[str, dict[str, str]] = {
     },
     TE: {
         "greeting": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
-        "ask_service": "తప్పకుండా. మీకు ఏ సర్వీస్ కావాలి?",
-        "ask_date": "మీకు ఏ రోజు అనుకూలం?",
-        "ask_time": "ఏ సమయం సరిపోతుంది?",
-        "ask_customer_name": "మీ పేరు చెప్పగలరా?",
-        "ask_phone_number": "బుకింగ్ కన్ఫర్మ్ చేయడానికి మీ ఫోన్ నంబర్ చెప్పండి.",
+        # Bare: "తప్పకుండా." in front of an added "సరే." is the same doubling as in English.
+        "ask_service": ("మీకు ఏ సర్వీస్ కావాలి?",
+                        "ఏం బుక్ చేయమంటారు?",
+                        "ఏ సర్వీస్ కోసం చూస్తున్నారు?"),
+        "ask_date": ("మీకు ఏ రోజు అనుకూలం?",
+                     "ఏ రోజు కావాలి?",
+                     "ఏ డేట్ అనుకుంటున్నారు?"),
+        "ask_time": ("ఏ సమయం సరిపోతుంది?",
+                     "ఏ టైం కావాలి?",
+                     "ఎన్ని గంటలకు రావాలనుకుంటున్నారు?"),
+        "ask_customer_name": ("మీ పేరు చెప్తారా?",
+                              "మీ పేరు ఏంటి?",
+                              "పేరు చెప్పండి?"),
+        "ask_phone_number": ("బుకింగ్ కన్ఫర్మ్ చేయడానికి మీ ఫోన్ నంబర్ చెప్పండి.",
+                             "మీ ఫోన్ నంబర్ చెప్తారా?",
+                             "ఏ నంబర్కి కాల్ చేయాలి?"),
         "ask_booking_id": "దయచేసి మీ బుకింగ్ ఐడీ చెప్పండి.",
-        "ask_need": "తప్పకుండా. ఇది దేని గురించి?",
-        "reask": "క్షమించండి, నాకు అర్థం కాలేదు. {question}",
-        "checking": "ఒక్క క్షణం చూస్తాను.",
+        "ask_need": "ఇది దేని గురించి?",
+        "reask": ("క్షమించండి, నాకు అర్థం కాలేదు. {question}",
+                  "క్షమించండి, ఇంకొకసారి చెప్తారా? {question}",
+                  "సరిగ్గా వినపడలేదు, క్షమించండి. {question}"),
+        "checking": ("ఒక్క క్షణం చూస్తాను.", "ఒక్క నిమిషం, చెక్ చేస్తాను.",
+                     "చూస్తాను, ఒక్క నిమిషం."),
         "available": "{date} {time} ఖాళీగా ఉంది. బుక్ చేయమంటారా?",
         "slot_taken": "{time} ఇప్పటికే బుక్ అయింది. {slots} ఖాళీగా ఉన్నాయి. ఏది సరిపోతుంది?",
         "no_slots": "{date} ఖాళీ స్లాట్లు లేవు. వేరే రోజు అనుకూలమా?",
@@ -152,20 +282,53 @@ PHRASES: dict[str, dict[str, str]] = {
         "cancelled": "{date} {time}కి ఉన్న మీ అపాయింట్‌మెంట్ రద్దు చేయబడింది.",
         "booking_not_found": "ఆ ఐడీతో బుకింగ్ కనబడలేదు. దయచేసి సరిచూసి మళ్ళీ చెప్పండి.",
         "lead_taken": "ధన్యవాదాలు, {name}. మా టీమ్ త్వరలో {phone}కి కాల్ చేస్తుంది.",
+        "ask_callback_number": ("మా టీమ్ మీకు ఏ నంబర్‌కి కాల్ చేయాలి?", "మీకు ఏ నంబర్‌కి కాల్ చేయమంటారు?"),
+        "before_you_go": "ఒక్క నిమిషం అండి, {question}",
+        "offer_callback_at_bye": "వెళ్ళే ముందు ఒక్క మాట అండి - మా టీమ్ మీకు {phone}కి కాల్ చేసి ఇది పూర్తి చేయమంటారా?",
+        "still_here": "ఆ, నేను ఇక్కడే ఉన్నాను.",
+        "bye_no_number": "సరే అండి. నంబర్ లేకుండా మా టీమ్ మీకు కాల్ చేయలేదు, ఎప్పుడైనా మళ్ళీ కాల్ చేయండి. నమస్కారం!",
+        "handover_person": "ఇప్పుడు ఎవరికీ కనెక్ట్ చేయలేను, కానీ మీ వివరాలు ఇస్తే మా టీమ్ మీకు తిరిగి కాల్ చేస్తుంది.",
+        "handover_trouble": "ఇది పూర్తి చేయడంలో నాకు ఇబ్బంది అవుతోంది. మీ వివరాలు ఇస్తే మా టీమ్ మీకు కాల్ చేస్తుంది.",
+        "handover_failed_action": "ఇప్పుడు అది పూర్తి కాలేదు. మీ వివరాలు ఇస్తే మా టీమ్ చూసుకుంటుంది.",
+        "handover_person_known": "ఇప్పుడు ఎవరికీ కనెక్ట్ చేయలేను.",
+        "handover_trouble_known": "ఇది పూర్తి చేయడంలో నాకు ఇబ్బంది అవుతోంది.",
+        "handover_failed_action_known": "ఇప్పుడు అది పూర్తి కాలేదు.",
+        "callback_already_taken": "మీ రిక్వెస్ట్ మా టీమ్ దగ్గర ఉంది, వాళ్ళు మీకు {phone}కి కాల్ చేస్తారు.",
+        "callback_declined": "సరే అండి, ఏమీ పంపను. ఇంకేమైనా సహాయం కావాలా?",
+        "bye_no_callback": "సరే అండి. నేను ఏమీ పంపలేదు, ఎప్పుడైనా మళ్ళీ కాల్ చేయండి. నమస్కారం!",
+        "no_info_msg": "ఆ సమాచారం నా దగ్గర లేదు. మెసేజ్ తీసుకుంటాను, మా టీమ్ మీకు తిరిగి కాల్ చేస్తుంది. సరేనా?",
+        "no_upcoming_msg": "ఈ నంబర్‌కి రాబోయే అపాయింట్‌మెంట్ ఏదీ కనబడలేదు. మెసేజ్ తీసుకుంటాను, మా టీమ్ మీకు తిరిగి కాల్ చేస్తుంది. సరేనా?",
+        "message_failed": "క్షమించండి, ఇప్పుడు మీ వివరాలు సేవ్ చేయలేకపోయాను. కొంచెం సేపటి తర్వాత మళ్ళీ కాల్ చేయండి. నమస్కారం!",
+        "confirm_callback_number": "మీరు ఇప్పుడు కాల్ చేస్తున్న నంబర్‌కే కాల్ చేయమంటారా? చివరి అంకెలు {last4}.",
+        "lead_taken_anon": "ధన్యవాదాలు. మా టీమ్ త్వరలో {phone}కి కాల్ చేస్తుంది.",
         "transfer": "మిమ్మల్ని టీమ్ మెంబర్‌కి కనెక్ట్ చేస్తాను. దయచేసి ఉండండి.",
-        "anything_else": "ఇంకేమైనా సహాయం కావాలా?",
+        "anything_else": ("ఇంకేమైనా సహాయం కావాలా?", "ఇంకేమైనా కావాలా?",
+                          "ఇంకేమైనా ఉందా?"),
         "offer_booking": "{service} మా దగ్గర చేస్తాము. అపాయింట్‌మెంట్ బుక్ చేయమంటారా?",
+        "services_are": "మేము {services} అందిస్తాము. అపాయింట్‌మెంట్ బుక్ చేయమంటారా?",
+        "services_list": "మేము {services} అందిస్తాము.",
+        "services_are_which": "మేము {services} అందిస్తాము. వీటిలో దేని గురించి తెలుసుకోవాలనుకుంటున్నారు?",
+        "offer_booking_callback": "{service} మా దగ్గర ఉంది. పూర్తి వివరాలతో మా టీమ్ మీకు కాల్ చేయమంటారా?",
+        "offer_callback": "దీని పూర్తి వివరాలతో మా టీమ్ మీకు కాల్ చేయమంటారా?",
+        "offer_callback_goodbye": "వెళ్ళే ముందు ఒక్క మాట అండి - మా అడ్వైజర్ మీకు కాల్ చేసి పూర్తి వివరాలు చెప్పమంటారా?",
+        "we_do": "{service} మా దగ్గర ఉంది.",
+        "offer_booking_plain": "అపాయింట్‌మెంట్ బుక్ చేయమంటారా?",
+        "no_info_plain": "ఆ వివరాలు ఇప్పుడు నా దగ్గర లేవు.",
+        "offer_callback_promised": "వెళ్ళే ముందు ఒక్క మాట అండి - దీని గురించి మా టీమ్ మీకు కాల్ చేయమంటారా?",
+        "got_it": ("సరే.", "అలాగే.", "మంచిది.", "ఓకే."),
         "goodbye": "కాల్ చేసినందుకు ధన్యవాదాలు. నమస్కారం!",
         "bye_incomplete": "సరే. ఇంకా బుకింగ్ ఏమీ అవలేదు, ఎప్పుడైనా మళ్ళీ కాల్ చేయండి. నమస్కారం!",
         "repeat": "తప్పకుండా. {last}",
         "thanks": "పర్వాలేదు. ఇంకేమైనా?",
+        "what_else": ("చెప్పండి.", "సరే, ఇంకా ఏమి సహాయం చేయాలి?"),
         "hours": "{hours}",
         "address": "{address}",
         "unknown": "అపాయింట్‌మెంట్ బుక్ చేయడం, మార్చడం, రద్దు చేయడం, లేదా క్లినిక్ గురించి ప్రశ్నలకు నేను సహాయం చేయగలను. ఏం కావాలి?",
         "escalate": "దీన్ని పూర్తి చేయడంలో ఇబ్బంది అవుతోంది. టీమ్ మెంబర్‌కి కనెక్ట్ చేస్తాను.",
         "no_info": "ఆ సమాచారం నా దగ్గర లేదు. టీమ్ కోసం మెసేజ్ తీసుకోగలను, లేదా ఎవరికైనా కనెక్ట్ చేయగలను. ఏది కావాలి?",
-        "check_with_team": "అది టీమ్‌తో చెక్ చేసి చెబుతాను. మెసేజ్ తీసుకోమంటారా?",
+        "check_with_team": "ఆ వివరాలు ఇప్పుడు నా దగ్గర లేవు. దీని గురించి మా టీమ్ మీకు కాల్ చేయమంటారా?",
         "confirm_phone": "మీ నంబర్ {phone}, కరెక్టా?",
+        "number_is": "మీ నంబర్ {phone}.",
         "phone_incomplete": "నంబర్ పూర్తిగా రాలేదు. దయచేసి పది అంకెలూ చెప్పండి.",
         "resume": "ఇప్పుడు, {question}",
         "corrected": "సరే, {value}.",
@@ -188,10 +351,43 @@ def lang_key(language: str | None) -> str:
     return EN
 
 
+# Where each key is in its rotation. Module level, and each call runs in its own job process, so
+# one caller's variety does not depend on another's.
+_rotation: dict[tuple[str, str], int] = {}
+
+
+def reset_variation() -> None:
+    """Start the rotations over - called at the top of a call, and by tests."""
+    _rotation.clear()
+
+
+def _pick(lang: str, key: str, value: str | tuple[str, ...]) -> str:
+    if isinstance(value, str):
+        return value
+    if not value:
+        return key
+    index = _rotation.get((lang, key), -1) + 1
+    _rotation[(lang, key)] = index
+    return value[index % len(value)]
+
+
+def variants(language: str | None, key: str) -> tuple[str, ...]:
+    """Every way this phrase can be said, without advancing the rotation.
+
+    Inspecting what the receptionist *might* say must not change what it says next, so anything
+    that only wants to look (tests, analysis) uses this rather than calling phrase().
+    """
+    lang = lang_key(language)
+    value = PHRASES[lang].get(key) or PHRASES[EN].get(key) or key
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
 def phrase(language: str | None, key: str, **kwargs) -> str:
     """A phrase in the language, English fallback; missing template fields are left readable."""
-    table = PHRASES[lang_key(language)]
-    template = table.get(key) or PHRASES[EN].get(key) or key
+    lang = lang_key(language)
+    table = PHRASES[lang]
+    value = table.get(key) or PHRASES[EN].get(key) or key
+    template = _pick(lang, key, value)
     try:
         return template.format(**kwargs)
     except (KeyError, IndexError):
@@ -241,11 +437,96 @@ def speak_phone(phone: str) -> str:
     return " ".join(digits)
 
 
-def join_list(items: list[str], language: str | None) -> str:
+def join_list(items: list[str], language: str | None, *, joiner: str = "or") -> str:
+    """"A, B or C" for a choice; joiner="and" for a statement ("we offer A, B and C")."""
     lang = lang_key(language)
     if not items:
         return ""
     if len(items) == 1:
         return items[0]
-    joiner = {"en-IN": " or ", "hi-IN": " या ", "te-IN": " లేదా "}[lang]
-    return ", ".join(items[:-1]) + joiner + items[-1]
+    words = {"or": {"en-IN": " or ", "hi-IN": " या ", "te-IN": " లేదా "},
+             "and": {"en-IN": " and ", "hi-IN": " और ", "te-IN": " మరియు "}}[joiner]
+    return ", ".join(items[:-1]) + words[lang] + items[-1]
+
+
+# --- the caller asking to be spoken to in another language -------------------
+# Callers say this in the language they are LEAVING, and Sarvam transcribes spoken English into
+# Devanagari when the stream is configured for Hindi ("कैन यू से इट इन इंग्लिश"), so the names of
+# each language are matched in every script a caller has actually produced.
+_LANGUAGE_NAMES = {
+    "en-IN": ("english", "इंग्लिश", "अंग्रेजी", "अंग्रेज़ी", "इंग्लिश्", "ఇంగ్లీష్", "ఆంగ్ల"),
+    "hi-IN": ("hindi", "हिंदी", "हिन्दी", "हिंदि", "హిందీ"),
+    "te-IN": ("telugu", "तेलुगु", "तेलगु", "తెలుగు"),
+}
+# A language name on its own is not a request ("do you have English catalogues?"): something must
+# ask for it to be SAID that way.
+_LANGUAGE_ASKS = ("in ", "me ", "mein ", "में", "లో", "speak", "say", "tell", "बता", "बोल", "कह",
+                  "से", "चेंज", "switch", "change", "చెప్ప", "మాట్లాడ")
+
+
+def language_request(text: str) -> str | None:
+    """The language the caller is asking to be answered in, or None.
+
+    Deterministic on purpose: a caller who has already had to repeat themselves is not helped by
+    a model that may or may not notice, and this must take effect on the very next sentence.
+    """
+    low = to_english(text or "").strip().lower()
+    if not low or len(low) > 160:
+        return None
+    if not any(ask in low for ask in _LANGUAGE_ASKS):
+        return None
+    for code, names in _LANGUAGE_NAMES.items():
+        if any(name in low for name in names):
+            return code
+    return None
+
+
+# --- replaying something the agent already said ------------------------------
+# A re-ask wraps the pending question ("Sorry, I didn't catch that. {question}") and the repeat
+# intent wraps the last line ("Sure. {last}"). Feeding an already-wrapped line back in wraps it
+# again, and a caller the agent keeps mishearing hears the apology stack up:
+#   "Sorry, I didn't catch that. Sorry, I didn't catch that. Sorry, ... So that's X for Y..."
+# That is from a real Telugu call. Strip the wrappers before replaying, in whatever language they
+# were produced, and take the prefixes from the templates so new languages need no extra work.
+
+def _wrapper_prefixes() -> list[str]:
+    out: list[str] = []
+    for table in PHRASES.values():
+        for key, placeholder in (("reask", "{question}"), ("repeat", "{last}")):
+            value = table.get(key) or ""
+            # Every variant, not just the first: any of them can end up wrapping a line, and
+            # missing one would let the apology stack again through that phrasing alone.
+            variants = (value,) if isinstance(value, str) else tuple(value)
+            for template in variants:
+                head = template.split(placeholder, 1)[0].strip() if placeholder in template else ""
+                if head:
+                    out.append(head)
+        # The short receipt is packaging too: "Got it." in front of a question is not part of the
+        # question, and it must never end up nested inside one.
+        value = table.get("got_it") or ""
+        for ack in ((value,) if isinstance(value, str) else tuple(value)):
+            if ack.strip():
+                out.append(ack.strip())
+    # Longest first, so a prefix that contains another is matched whole.
+    return sorted(set(out), key=len, reverse=True)
+
+
+_WRAPPERS = _wrapper_prefixes()
+
+
+def undecorate(text: str, *, max_layers: int = 6) -> str:
+    """``text`` with any stacked apology/acknowledgement wrappers removed.
+
+    Language-agnostic on purpose: a Telugu call can carry an English wrapper when the caller has
+    switched language mid-sentence, so every language's prefixes are stripped, not just the
+    current one.
+    """
+    out = (text or "").strip()
+    for _ in range(max_layers):
+        for prefix in _WRAPPERS:
+            if out.startswith(prefix):
+                out = out[len(prefix):].lstrip(" .,;:।!?")
+                break
+        else:
+            return out
+    return out

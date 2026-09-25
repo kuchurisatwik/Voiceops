@@ -11,6 +11,7 @@ deliberately narrow:
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
 
@@ -27,7 +28,7 @@ from app.livekit_dispatch import (
     dispatcher_from_settings,
     livekit_configured,
 )
-from app.models import DemoSession, DemoSessionStatus, Role
+from app.models import Call, CallEvent, CallStatus, DemoSession, DemoSessionStatus, Role
 from app.ratelimit import client_ip, enforce_demo_call_limit, enforce_demo_create_limit
 from app.schemas import (
     DemoCallTokenOut,
@@ -35,6 +36,7 @@ from app.schemas import (
     DemoConsoleEnv,
     DemoCreateRequest,
     DemoDocumentOut,
+    DemoLastCallOut,
     DemoSessionOut,
     TokenResponse,
 )
@@ -51,6 +53,10 @@ from app.services.demo_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Mirrors the runtime's caller-facing wording (voiceops_runtime.failures), used when a call is
+# marked failed but carries no reason - an older worker, or a crash before the reason was known.
+UNAVAILABLE_MESSAGE = "The voice service is temporarily unavailable. Please try again in a few minutes."
 
 router = APIRouter(prefix="/v1/demos", tags=["demo"])
 
@@ -161,6 +167,48 @@ def create_demo(
 def get_demo(demo_session_id: str, db: Session = Depends(get_db)) -> DemoSessionOut:
     session = _get_session(db, demo_session_id)
     return _to_out(db, session, datetime.now(UTC))
+
+
+@router.get("/{demo_session_id}/last-call", response_model=DemoLastCallOut)
+def get_demo_last_call(demo_session_id: str, db: Session = Depends(get_db)) -> DemoLastCallOut:
+    """How the guest's most recent call ended.
+
+    The browser only ever sees "the room closed", which looks the same whether the agent said
+    goodbye or a provider refused us mid-sentence. The page asks this so it can tell the guest
+    the service is unavailable instead of thanking them for a call they heard nothing on.
+    """
+    session = _get_session(db, demo_session_id)
+    if not session.organization_id:
+        return DemoLastCallOut(status="none")
+    call = (
+        db.query(Call)
+        .filter(Call.organization_id == session.organization_id)
+        .order_by(Call.created_at.desc(), Call.id.desc())
+        .first()
+    )
+    if call is None:
+        return DemoLastCallOut(status="none")
+    if call.status != CallStatus.FAILED.value:
+        return DemoLastCallOut(status=call.status or "none")
+
+    failure = {}
+    event = (
+        db.query(CallEvent)
+        .filter(CallEvent.call_id == call.id, CallEvent.event_type == "call.ended")
+        .order_by(CallEvent.created_at.asc())
+        .first()
+    )
+    if event is not None:
+        try:
+            failure = (json.loads(event.payload_json or "{}") or {}).get("failure") or {}
+        except ValueError:
+            failure = {}
+    return DemoLastCallOut(
+        status="failed",
+        code=failure.get("code") or "voice_service_error",
+        # The runtime writes a caller-safe sentence; never fall through to the raw provider text.
+        message=failure.get("message") or UNAVAILABLE_MESSAGE,
+    )
 
 
 @router.post("/{demo_session_id}/call-token", response_model=DemoCallTokenOut)

@@ -45,6 +45,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
+from voiceops_runtime.conversation.loanwords import to_english
+
 __all__ = [
     "SlotHit",
     "digits_from_words",
@@ -346,7 +348,8 @@ _WEEKDAYS: dict[str, int] = _nfc_keys({
     "సోమవారం": 0, "మంగళవారం": 1, "బుధవారం": 2, "గురువారం": 3, "శుక్రవారం": 4, "శనివారం": 5, "ఆదివారం": 6,
     # English day names as Sarvam writes them for Telugu and Hindi callers ("ఫ్రైడే రోజు", "फ्राइडे को").
     "మండే": 0, "ట్యూస్డే": 1, "ట్యూస్‌డే": 1, "వెడ్నెస్డే": 2, "వెన్స్డే": 2, "థర్స్డే": 3, "ఫ్రైడే": 4, "ఫ్రైడే‌": 4,
-    "శాటర్డే": 5, "సాటర్డే": 5, "సండే": 6,
+    "శాటర్డే": 5, "సాటర్డే": 5, "సండే": 6, "థర్స్డీ": 3, "థర్స్‌డే": 3, "ట్యూస్డీ": 1, "వెడ్నెస్డీ": 2,
+    "సన్డే": 6, "మన్డే": 0,
     "मंडे": 0, "ट्यूज़डे": 1, "ट्यूजडे": 1, "वेडनेसडे": 2, "वेंसडे": 2, "थर्सडे": 3, "फ्राइडे": 4, "फ्राईडे": 4,
     "सैटरडे": 5, "सैटर्डे": 5, "संडे": 6,
 })
@@ -728,7 +731,12 @@ def _same_stem(a: str, b: str) -> bool:
     return a == b or (len(a) >= 4 and len(b) >= 4 and (a.startswith(b) or b.startswith(a)))
 
 
-def _find_service(text: _Text, catalogue: list[str]) -> SlotHit | None:
+# Generic words (see _GENERIC_SERVICE_WORDS) that still describe a service, as opposed to filler
+# like "service" or "treatment": the ones a caller answers "which service?" with.
+_DESCRIPTIVE_SERVICE_WORDS = frozenset(("general", "dental", "tooth", "teeth"))
+
+
+def _find_service(text: _Text, catalogue: list[str], *, bare: bool = False) -> SlotHit | None:
     entries = [(entry, _norm_entry(entry)) for entry in catalogue]
     entries = [(entry, norm, [w for w in norm.split() if w not in _GENERIC_SERVICE_WORDS]) for entry, norm in entries]
     # 1. The caller said the catalogue entry itself.
@@ -760,6 +768,17 @@ def _find_service(text: _Text, catalogue: list[str]) -> SlotHit | None:
         _, _, entry, word = min(scored)
         raw = next(t.text for t in text.tokens if t.norm == word)
         return SlotHit("service", entry, 0.65, raw)
+    # 4. Asked "which service?", a descriptive word that names exactly one entry ("general" for
+    # "General Dentistry"). Generic words are ignored above because two entries may share them;
+    # when only one does, and the question was which service, it is the answer. The booking is
+    # read back before it is made, so a wrong pick is corrected there.
+    if bare:
+        for token in text.tokens:
+            if token.norm not in _DESCRIPTIVE_SERVICE_WORDS:
+                continue
+            named = [entry for entry, norm, _ in entries if token.norm in norm.split()]
+            if len(named) == 1:
+                return SlotHit("service", named[0], 0.6, token.text)
     return None
 
 
@@ -791,6 +810,8 @@ _YES: dict[str, float] = _nfc_keys({  # marker -> confidence
     "avunu": 0.95, "aunu": 0.9, "avnu": 0.9, "sare": 0.85, "sarey": 0.85, "sari": 0.8, "kavali": 0.8,
     "cheyandi": 0.85, "cheyyandi": 0.85, "ho": 0.7,
     "ఔను": 0.95, "అవును": 0.95, "సరే": 0.85, "సరి": 0.8, "కావాలి": 0.8, "చేయండి": 0.85,
+    # The honorific fuses onto the word in speech: అవును + అండి -> అవునండి.
+    "అవునండి": 0.95, "అవునండీ": 0.95, "సరేనండి": 0.85, "సరేనండీ": 0.85, "avunandi": 0.95,
 })
 _NO: dict[str, float] = _nfc_keys({
     "no": 0.95, "nope": 0.9, "nah": 0.85, "not really": 0.85, "don't": 0.7, "dont": 0.7, "do not": 0.7,
@@ -801,6 +822,8 @@ _NO: dict[str, float] = _nfc_keys({
     "kaadu": 0.95, "kadu": 0.95, "kaadhu": 0.95, "ledu": 0.95, "ledhu": 0.95, "vaddu": 0.95, "vadhu": 0.9,
     "oddu": 0.9, "avasaram ledu": 0.95,
     "కాదు": 0.95, "లేదు": 0.95, "వద్దు": 0.95, "ఒద్దు": 0.9, "అవసరం లేదు": 0.95,
+    "లేదండి": 0.95, "లేదండీ": 0.95, "కాదండి": 0.95, "కాదండీ": 0.95, "వద్దండి": 0.95, "వద్దండీ": 0.95,
+    "అవసరం లేదండి": 0.95, "ledandi": 0.95, "kadandi": 0.95, "vaddandi": 0.95,
 })
 # Idioms that contain a "no" word but are not refusals. They are blanked before looking for markers; an
 # utterance that is only such an idiom counts as a mild acceptance ("no problem" -> yes).
@@ -815,9 +838,21 @@ _START_ONLY = {"ji", _nfc("जी")}
 _YES_RE = _phrase_re(_YES)
 _NO_RE = _phrase_re(_NO)
 _NEUTRAL_RE = _phrase_re(_NEUTRAL_IDIOMS)
+# Undecided: neither yes nor no. "Not sure" held "sure" and was a yes at 0.9 - at "shall I confirm?" it
+# booked the appointment; "టైం కావాలి" (I need time) held "కావాలి" (want). Review of 2026-09-25.
+_UNDECIDED_RE = _phrase_re((
+    "i'm not sure", "im not sure", "i am not sure", "not so sure", "not sure", "unsure", "need time", "need some time",
+    "let me think", "i'll think", "will think", "think about it", "wait", "hold on", "one minute", "one second",
+    "a minute", "a second", "just a sec",
+    "టైం కావాలి", "టైమ్ కావాలి", "ఆలోచించాలి", "ఆలోచిస్తాను", "ఆలోచించి", "ఒక్క నిమిషం", "ఒక నిమిషం", "ఆగండి",
+    "पक्का नहीं", "पता नहीं", "सोचना है", "सोचना पड़ेगा", "सोच कर", "सोचकर", "रुकिए", "रुको", "एक मिनट", "एक सेकंड",
+    "pakka nahi", "sochna", "ruko", "ek minute",
+))
 
 
 def _find_yes_no(text: _Text) -> SlotHit | None:
+    if _UNDECIDED_RE.search(text.norm):
+        return None
     s = _NEUTRAL_RE.sub(lambda m: " " * len(m.group()), text.norm)
     candidates: list[tuple[int, int, str, float]] = []  # (start, -length, value, confidence)
     for value, pattern, table in (("yes", _YES_RE, _YES), ("no", _NO_RE, _NO)):
@@ -851,7 +886,7 @@ def extract_yes_no(text: str, *, language: str | None = None) -> SlotHit | None:
     vaddu (కాదు/లేదు/వద్దు). The first marker in the utterance decides ("yes, I want
     to cancel" -> yes); "no problem" and similar idioms are not refusals.
     """
-    return _find_yes_no(_Text(text, language))
+    return _find_yes_no(_Text(to_english(text), language))
 
 
 # ---------------------------------------------------------------------------
@@ -895,6 +930,29 @@ _NAME_STOP_EXTRA = (
     "naa", "na", "peru", "nenu", "nadi", "andi", "garu", "gaaru", "ni", "ku", "lo", "kaavali", "matladutunnanu",
     "maatladutunnanu", "matladutunna", "cheppandi", "kosam", "namaskaram", "నా", "పేరు", "నేను", "అండి", "గారు",
     "మాట్లాడుతున్నాను", "నమస్కారం", "డాక్టర్",
+    # Telugu function words and English fillers in Telugu script that open a sentence: "మాకు లైక్"
+    # (to us, like) was taken as a caller's name. And the script-English replies the normaliser
+    # turns back into English, in case a caller's reply reaches here unnormalised.
+    "మాకు", "మీకు", "నాకు", "లైక్", "సో", "జస్ట్", "యా", "బ్రో", "మీ", "మీరు", "అది", "ఇది", "ఆ", "ఊ",
+    "no", "yes", "okay", "ok", "bye", "done", "correct", "sorry", "hello",
+    # A caller who did not catch the question ("hmm, what?") was thanked as "What": question and
+    # repair words are never a name, in any of the three languages.
+    "what", "whats", "what's", "who", "whom", "why", "how", "which", "where", "when", "pardon", "huh",
+    "come", "repeat", "didn't", "didnt", "hear", "understand", "sorry?", "kya", "kaun", "kyun", "kaise",
+    "kahan", "kab", "क्या", "कौन", "क्यों", "कैसे", "कहाँ", "कब", "ఏంటి", "ఏమిటి", "ఏం", "ఎవరు", "ఎందుకు",
+    "ఎలా", "ఎక్కడ", "ఎప్పుడు",
+    # Hesitation sounds, which speech recognition writes out ("Thank you, Err.").
+    "err", "er", "erm", "uhh", "uhm", "um", "ah", "ahh", "aa", "eh", "mm", "mmm", "hm", "hmmm", "ummm",
+    # Forms of address and fillers before a request: "सर मेरी डिटेल्स ले लीजिए" was saved as the name
+    # "सर", "అన్నా నా నంబర్ తీసుకో" as "అన్నా" (review of 2026-09-25).
+    "సార్", "సర్", "మేడం", "మేడమ్", "అన్నా", "అన్న", "అక్కా", "అక్క", "సరే", "అయితే", "ఓకే",
+    "सर", "मैडम", "भैया", "भाई", "दीदी", "तो", "अच्छा", "ठीक", "जी", "bhai", "bhaiya", "didi", "accha", "acha",
+    # What a caller is buying, and wanting it: "నేను గోల్డ్ ప్లాన్ కొనాలనుకుంటున్నాను" (I want to buy the
+    # gold plan) was taken as the name after "నేను" (I).
+    "plan", "plans", "policy", "policies", "insurance", "premium", "cover", "about", "regarding",
+    "ప్లాన్", "ప్లాన్స్", "పాలసీ", "ఇన్సూరెన్స్", "ఇన్స్యూరెన్స్", "ప్రీమియం", "గురించి", "కోసం",
+    "प्लान", "पॉलिसी", "इंश्योरेंस", "इन्शुरन्स", "बीमा", "प्रीमियम", "बारे", "लेना", "लेनी", "करना", "खरीदना",
+    "चाहता", "चाहती", "जानना",
 )
 
 
@@ -1052,17 +1110,19 @@ def extract_all(
 ) -> dict[str, SlotHit]:
     """Run every extractor over ``text`` and return the hits keyed by slot name.
 
+    Script-written English ("నో", "ఓకే") is read as the English word first (see loanwords).
+
     ``expecting`` is the slot the agent just asked for. It enables bare answers -
     "4" as a time, "5" as a day of the month, "ravi" as a name - and adds a small
     confidence boost to that slot when it is found.
     """
-    t = _Text(text, language)
+    t = _Text(to_english(text), language)
     hits: dict[str, SlotHit] = {}
     for hit in (
         _find_date(t, today, bare=expecting == "date"),
         _find_time(t, bare=expecting == "time"),
         _find_phone(t),
-        _find_service(t, catalogue) if catalogue else None,
+        _find_service(t, catalogue, bare=expecting == "service") if catalogue else None,
         _find_yes_no(t),
         _find_booking_id(t),
         _find_name(t, bare=expecting == "customer_name"),

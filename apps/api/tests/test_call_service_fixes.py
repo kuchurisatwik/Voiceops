@@ -89,10 +89,29 @@ def _execute(client, org, call_id, arguments):
                                                         "arguments": arguments, "call_id": call_id}).json()
 
 
+def _price_tools(client, org, rate=0.2):
+    """Give this tenant a metered tool rate.
+
+    Built-in tools are free by default - they write to our own database - so cost alone can no
+    longer show how many invocations were counted. Pricing them for this tenant restores the
+    signal and exercises the per-tenant override at the same time.
+    """
+    from app.pricing import DEFAULT_PRICING
+    from app.pricing_repo import save_pricing
+
+    session = client.app.state.session_factory()
+    try:
+        save_pricing(session, DEFAULT_PRICING.with_overrides(tool_inr_per_invocation=rate),
+                     organization_id=org)
+    finally:
+        session.close()
+
+
 def test_tool_invocations_are_metered_from_the_gateway_log_when_runtime_does_not_count(client):
     a = signup(client, "meter-tools@clinic.example.com", "Meter Tools")
     org, hdr = a["organization_id"], auth_header(a["access_token"])
     _make_tool(client, hdr)
+    _price_tools(client, org)
     call_id = str(uuid.uuid4())
     _post_event(client, _event(org, call_id, "call.started"))
     ok = _execute(client, org, call_id, {"date": "2026-09-10", "slot": "9:00 AM", "patient_phone": "+919000000001"})
@@ -112,6 +131,7 @@ def test_explicit_tool_invocation_count_from_runtime_wins(client):
     a = signup(client, "meter-tools-2@clinic.example.com", "Meter Tools 2")
     org, hdr = a["organization_id"], auth_header(a["access_token"])
     _make_tool(client, hdr)
+    _price_tools(client, org)
     call_id = str(uuid.uuid4())
     _post_event(client, _event(org, call_id, "call.started"))
     _execute(client, org, call_id, {"date": "2026-09-10", "slot": "9:00 AM", "patient_phone": "+919000000001"})

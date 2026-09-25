@@ -1,4 +1,15 @@
 """VoiceOps control-plane API application factory."""
+# Settings read .env through pydantic, but a few knobs are read straight from the environment
+# (the embedding provider, for one), so .env is loaded into os.environ first and one file
+# configures the whole process. Real environment variables always win.
+try:  # pragma: no cover - a missing dotenv just means .env is not read
+    from dotenv import load_dotenv as _load_dotenv
+
+    _load_dotenv(override=False)
+except Exception:  # noqa: BLE001
+    pass
+
+import logging
 import mimetypes
 import pathlib
 import time
@@ -156,6 +167,32 @@ def create_app() -> FastAPI:
         return RedirectResponse(url="/app/")
 
     configure_logging()
+
+    @app.on_event("startup")
+    def _warm_embeddings() -> None:
+        """Load a real embedding model before the first caller needs it.
+
+        The multilingual model takes about 11 seconds to load from disk. Built lazily, that wait
+        lands on whoever asks the first knowledge question - mid-call. Warming it in the background
+        at startup costs nothing and never blocks serving: a failure here leaves retrieval to fall
+        back exactly as it would have, and is logged rather than raised.
+        """
+        import os
+        import threading
+
+        if (os.environ.get("VOICEOPS_EMBED_PROVIDER") or "mock").strip().lower() == "mock":
+            return  # the hashed stand-in loads instantly; nothing to warm
+
+        def _load() -> None:
+            try:
+                from app.knowledge.embeddings import default_embedding_provider
+
+                default_embedding_provider().embed("warm up")
+                logging.getLogger(__name__).info("embedding provider warmed")
+            except Exception:  # noqa: BLE001 - never stop the API starting over this
+                logging.getLogger(__name__).exception("embedding provider failed to warm")
+
+        threading.Thread(target=_load, name="embed-warmup", daemon=True).start()
 
     @app.get("/internal/recordings/download", tags=["internal"])
     def download_recording(

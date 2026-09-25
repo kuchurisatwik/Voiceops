@@ -35,3 +35,8 @@ Thumbs.db
 smoke_result.txt
 sarvam_smoke_out.wav
 run_result.txt
+.run/
+.bench/
+
+# Call-replay snapshots hold real caller transcripts (names, phone numbers): never commit them.
+.replay/

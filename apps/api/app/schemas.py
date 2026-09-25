@@ -194,6 +194,10 @@ class CallOut(BaseModel):
     duration_ms: int | None
     cost_estimate: float | None
     created_at: datetime
+    # Why a failed call failed. A call that says only "failed" tells an operator nothing at 2am,
+    # and the reason is already recorded on the call.ended event.
+    failure_code: str | None = None
+    failure_reason: str | None = None
 
 
 class CallEventOut(BaseModel):
@@ -557,6 +561,9 @@ class DemoCreateRequest(BaseModel):
     categories: dict[str, str | None] | None = None
     language: str | None = None
     voice: str | None = None
+    # How the voice delivers the words; named levels, validated by the service.
+    pace: str | None = None
+    expressiveness: str | None = None
     greeting: str | None = None
     contact_email: str | None = None
 
@@ -588,6 +595,14 @@ class DemoSessionOut(BaseModel):
     max_call_seconds: int
     call_available: bool
     console_env: DemoConsoleEnv | None = None
+
+
+class DemoLastCallOut(BaseModel):
+    """How the guest's last call ended, so the page can explain a call that failed."""
+
+    status: str                      # none | in_progress | completed | transferred | failed
+    code: str | None = None          # provider_quota, speech_recognition_unavailable, ...
+    message: str | None = None       # caller-safe sentence; never the provider's own words
 
 
 class DemoCallTokenOut(BaseModel):

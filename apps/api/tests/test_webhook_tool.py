@@ -70,6 +70,9 @@ def test_private_hosts_and_plain_http_are_refused_outside_local(monkeypatch, db_
 
     monkeypatch.setenv("APP_ENVIRONMENT", "production")
     monkeypatch.setenv("APP_SECRET_KEY", "k" * 64)
+    # Production refuses to boot without its signing secrets (test_production_guards.py).
+    monkeypatch.setenv("APP_INTERNAL_EVENT_SECRET", "e" * 64)
+    monkeypatch.setenv("APP_RECORDING_URL_SECRET", "r" * 64)
     app_config.get_settings.cache_clear()
     try:
         with pytest.raises(WebhookError, match="private_host"):

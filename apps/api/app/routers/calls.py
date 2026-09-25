@@ -3,6 +3,8 @@
 All reads filter by principal.organization_id and return 404 (not 403) for
 cross-tenant IDs. RLS is the database-level backstop.
 """
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -10,7 +12,7 @@ from app.audit import record_audit
 from app.config import get_settings
 from app.db import get_db
 from app.deps import Principal, get_principal, require_role
-from app.models import Call, CallEvent, Memory, Recording, Transcript
+from app.models import Call, CallEvent, CallStatus, Memory, Recording, Transcript
 from app.schemas import CallEventOut, CallOut, MemoryOut, RecordingUrlOut, TranscriptOut
 from app.storage import LocalSignedUrlProvider
 
@@ -51,8 +53,31 @@ def get_call(
     call_id: str,
     principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
-) -> Call:
-    return _get_owned_call(db, principal, call_id)
+) -> CallOut:
+    call = _get_owned_call(db, principal, call_id)
+    out = CallOut.model_validate(call)
+    code, reason = _failure_of(db, call)
+    out.failure_code, out.failure_reason = code, reason
+    return out
+
+
+def _failure_of(db: Session, call: Call) -> tuple[str | None, str | None]:
+    """Why this call failed, from the runtime's own account of it; (None, None) when it did not."""
+    if (call.status or "") != CallStatus.FAILED.value:
+        return None, None
+    event = (
+        db.query(CallEvent)
+        .filter(CallEvent.call_id == call.id, CallEvent.event_type == "call.ended")
+        .order_by(CallEvent.created_at.asc())
+        .first()
+    )
+    if event is None:
+        return None, None
+    try:
+        failure = (json.loads(event.payload_json or "{}") or {}).get("failure") or {}
+    except ValueError:
+        return None, None
+    return failure.get("code"), failure.get("detail") or failure.get("message")
 
 
 @router.get("/{call_id}/transcript", response_model=TranscriptOut)

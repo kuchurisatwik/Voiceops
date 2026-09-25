@@ -128,3 +128,41 @@ def test_turn_event_carries_stages_bottleneck_cost_and_annotations():
     block = dev_log(s)
     assert block.startswith("VOICE TURN 1  book_appointment / COLLECT_SLOTS  via state")
     assert "LLM TTFT   160ms" in block and "E2E  1200ms" in block and "bottleneck:" in block
+
+
+def test_a_late_metric_of_the_previous_reply_does_not_make_a_negative_turn():
+    """The 2026-09-25 call: T2 was logged at -13939 ms. T1's synthesis metric landed after a one-word
+    overlap had opened a new turn. Every negative value in the database (12 of 305) was this."""
+    t = TurnTracker()
+    t.caller_stopped(17.678)
+    t.metric({"kind": "eou", "speech_id": "speech_318d", "end_of_utterance_delay_ms": 323})
+    t.agent_speaking(18.242)
+    t.caller_started(18.980)
+    first = t.caller_stopped(19.975)                    # a word over the agent; never committed
+    t.metric({"kind": "tts", "speech_id": "speech_318d", "ttfb_ms": 218})
+    t.agent_first_audio(18.2406, "speech_318d")
+    t.caller_stopped(32.179)
+    t.metric({"kind": "eou", "speech_id": "speech_2c10", "end_of_utterance_delay_ms": 353})
+    t.agent_speaking(33.738)
+    t.metric({"kind": "tts", "speech_id": "speech_2c10", "ttfb_ms": 351})
+    t.agent_first_audio(33.7372, "speech_2c10")
+    second = t.flush()
+    assert first["ttfa_ms"] is not None and first["ttfa_ms"] >= 0
+    assert second["ttfa_ms"] == 1558 and second["tts_ttfb_ms"] == 351
+
+
+def test_a_sentence_in_fragments_keeps_the_metrics_of_the_reply_that_played():
+    t = TurnTracker()
+    t.caller_stopped(14.183)
+    for speech, ttft in (("f024", 318), ("ad15", 260), ("261a", 263)):
+        t.transcript_final(14.3, {"f024": "గోల్డ్ లైఫ్", "ad15": "దెన్", "261a": "మీరు"}[speech])
+        t.metric({"kind": "eou", "speech_id": speech})
+        t.metric({"kind": "llm", "speech_id": speech, "ttft_ms": ttft})
+    t.transcript_final(18.9, "రియర్ పర్సన్ కనెక్టివిటీ")
+    t.metric({"kind": "eou", "speech_id": "cd74"})
+    t.metric({"kind": "llm", "speech_id": "cd74", "ttft_ms": 240})
+    t.agent_speaking(19.714)
+    t.metric({"kind": "tts", "speech_id": "cd74", "ttfb_ms": 224})
+    out = t.flush()
+    assert out["ttft_ms"] == 240 and out["tts_ttfb_ms"] == 224
+    assert "దెన్" in out["caller_said"] and "రియర్ పర్సన్" in out["caller_said"]

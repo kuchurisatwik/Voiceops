@@ -39,6 +39,7 @@ import pathlib
 import httpx
 
 from voiceops_runtime import http_client
+from voiceops_runtime.conversation import grounding as G
 from voiceops_runtime.conversation import phrases as P
 from voiceops_runtime.conversation.engine import ConversationEngine
 from voiceops_runtime.conversation.goals import workflow_from_config
@@ -48,7 +49,9 @@ _WORKER_SRC = (
     pathlib.Path(__file__).resolve().parent.parent / "voiceops_runtime" / "worker.py"
 ).read_text(encoding="utf-8")
 
-_DEFLECTION = P.phrase("en-IN", "no_info")
+# Without live transfer (the default) the offer is a message only - never "connect you to someone",
+# which the receptionist cannot do.
+_DEFLECTION = P.phrase("en-IN", "no_info_msg")
 
 
 def _search_via(rag_client: RagClient | None):
@@ -62,7 +65,7 @@ def _search_via(rag_client: RagClient | None):
             return []
         if not chunks:
             return []
-        return [str(c)[:600] for c in chunks]
+        return [str(c)[:G.MAX_PASSAGE_CHARS] for c in chunks]
     return search
 
 
@@ -70,9 +73,10 @@ async def _run_tool(name: str, args: dict) -> dict:
     return {"status": "succeeded", "output": {"ok": True}}
 
 
-def _answer(rag_client: RagClient | None, question: str) -> tuple[str, ConversationEngine]:
+def _answer(rag_client: RagClient | None, question: str,
+            workflow: dict | None = None) -> tuple[str, ConversationEngine]:
     """What the receptionist says (and decides) for ``question`` given this knowledge client."""
-    engine = ConversationEngine(workflow_from_config(None), language="en-IN", today=datetime.date(2026, 9, 5),
+    engine = ConversationEngine(workflow_from_config(workflow), language="en-IN", today=datetime.date(2026, 9, 5),
                                 run_tool=_run_tool, search=_search_via(rag_client))
 
     async def run():
@@ -109,7 +113,9 @@ def test_lookup_decision_branches_match_worker_source():
     assert "if rag_client is None:" in _WORKER_SRC
     assert "rag_client.search, question, top_k=KNOWLEDGE_TOP_K" in _WORKER_SRC
     assert "if not chunks:" in _WORKER_SRC
-    assert "return [str(c)[:600] for c in chunks]" in _WORKER_SRC
+    # A passage can be a whole short policy now (retrieve's whole_rules); the limit is shared so
+    # the replica cannot quietly cut what the worker keeps.
+    assert "return [str(c)[:G.MAX_PASSAGE_CHARS] for c in chunks]" in _WORKER_SRC
 
 
 # --- Scenario 1 (runtime slice): chunks -> grounded answer, not deflection --
@@ -200,6 +206,6 @@ def test_explicit_human_transfer_is_preserved_reference():
     accidental removal of the worker's transfer branch.
     """
     assert 'if name == "transfer_to_human":' in _WORKER_SRC
-    spoken, engine = _answer(None, "can I speak to a real person?")
+    spoken, engine = _answer(None, "can I speak to a real person?", workflow={"live_transfer": True})
     assert spoken == P.phrase("en-IN", "transfer")
     assert engine.decision.kind == "transfer"

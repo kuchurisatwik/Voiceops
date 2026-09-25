@@ -15,8 +15,16 @@ from app.knowledge.embeddings import EmbeddingProvider, default_embedding_provid
 from app.knowledge.retrieve import invalidate_cache
 from app.models import Document, DocumentChunk, DocumentStatus, KnowledgeBase
 
+# 500 characters of English is ~98 tokens, inside the 128 the local MiniLM embedder reads; Hindi
+# at the same length is ~141 and its last tenth is never embedded. Measured, kept, and noted in
+# docs/optimization/changelog.md rather than silently shrinking every English passage.
 _MAX_CHUNK_CHARS = 500
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?।])\s+")
+_PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
+# Inside a paragraph a newline is a line wrap from a PDF or an email - except before a list item.
+_LINE_WRAP = re.compile(r"[ \t]*\n(?![ \t]*(?:[-*\u2022]|\d+[.)])\s)[ \t]*")
+_LIST_ITEM = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s")
+_HEADING_MAX_WORDS = 10
 
 
 def clean_text(raw: str) -> str:
@@ -26,9 +34,9 @@ def clean_text(raw: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def chunk_text(text: str, *, max_chars: int = _MAX_CHUNK_CHARS) -> list[str]:
-    """Split into small passages on sentence boundaries, packing up to max_chars."""
-    sentences = [s.strip() for s in _SENTENCE_SPLIT.split(text) if s.strip()]
+def _pack_sentences(paragraph: str, max_chars: int) -> list[str]:
+    """One paragraph as passages of up to ``max_chars``, split only between sentences."""
+    sentences = [s.strip() for s in _SENTENCE_SPLIT.split(paragraph) if s.strip()]
     chunks: list[str] = []
     buf = ""
     for sentence in sentences:
@@ -40,6 +48,70 @@ def chunk_text(text: str, *, max_chars: int = _MAX_CHUNK_CHARS) -> list[str]:
     if buf:
         chunks.append(buf)
     return chunks
+
+
+def _heading_like(line: str) -> bool:
+    """A short line with no closing punctuation: the name of the paragraphs under it."""
+    line = line.strip()
+    return (bool(line) and len(line.split()) <= _HEADING_MAX_WORDS and not _LIST_ITEM.match(line)
+            and not line.endswith((".", "!", "?", "।", ",", ";")))
+
+
+def chunk_sections(text: str, *, max_chars: int = _MAX_CHUNK_CHARS) -> list[tuple[str, str]]:
+    """``(heading, passage)`` pairs: the document as its author divided it.
+
+    A paragraph is the unit. Sentences from different paragraphs are never packed into one
+    passage: that is what put a minors' consent rule and a surgical refund rule into a single
+    vector, where a question about either scored poorly against both. A paragraph longer than
+    ``max_chars`` is split between sentences, as before. Hard line wraps inside a paragraph are
+    joined, so a sentence broken across two PDF lines stays one sentence.
+
+    A heading is kept in the text (at the top of the passage that follows it, so nothing a tenant
+    wrote is ever dropped) and is also returned alongside every passage under it, for the
+    embedding to carry.
+    """
+    blocks = [b for b in _PARAGRAPH_BREAK.split(text) if b.strip()]
+    out: list[tuple[str, str]] = []
+    heading = carry = ""
+    for i, block in enumerate(blocks):
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        if len(lines) == 1 and i + 1 < len(blocks) and _heading_like(lines[0]):
+            heading = carry = lines[0]
+            continue
+        if len(lines) > 1 and _heading_like(lines[0]) and lines[1][:1].isupper():
+            heading = carry = lines[0]
+            lines = lines[1:]
+        paragraph = _LINE_WRAP.sub(" ", "\n".join(lines)).strip()
+        pieces = _pack_sentences(paragraph, max_chars)
+        if carry and pieces:
+            pieces[0] = f"{carry}\n\n{pieces[0]}"
+            carry = ""
+        out.extend((heading.rstrip(":").strip(), piece) for piece in pieces)
+    if carry:
+        out.append(("", carry))
+    return out
+
+
+def chunk_text(text: str, *, max_chars: int = _MAX_CHUNK_CHARS) -> list[str]:
+    """The passages of ``text`` (see ``chunk_sections``)."""
+    return [piece for _, piece in chunk_sections(text, max_chars=max_chars)]
+
+
+def embedding_text(title: str | None, heading: str, passage: str) -> str:
+    """What gets embedded for a passage: the passage, introduced by where it sits.
+
+    The stored text is the passage alone - the profile, the service catalogue and the spoken
+    answer all read it. Only the vector learns the context. Without it, the paragraph "For
+    surgical procedures the advance is non-refundable if cancelled within 72 hours" never says
+    "cancellation policy", and ranked fourth for "what is your cancellation policy" - behind the
+    opening hours.
+    """
+    context: list[str] = []
+    for part in (title or "", heading):
+        part = part.strip().rstrip(":")
+        if part and part.lower() not in (c.lower() for c in context) and not passage.startswith(part):
+            context.append(part)
+    return (" - ".join(context) + "\n\n" + passage) if context else passage
 
 
 def ingest_document(
@@ -98,7 +170,8 @@ def ingest_document(
         db.query(DocumentChunk).filter(DocumentChunk.document_id == document.id).delete()
 
         cleaned = clean_text(raw_text)
-        pieces = chunk_text(cleaned)
+        sections = chunk_sections(cleaned)
+        pieces = [piece for _, piece in sections]
         if not pieces:
             document.status = DocumentStatus.ERROR.value
             document.error = "no_content_after_cleaning"
@@ -106,7 +179,7 @@ def ingest_document(
             db.commit()
             return document
 
-        for idx, piece in enumerate(pieces):
+        for idx, (heading, piece) in enumerate(sections):
             db.add(
                 DocumentChunk(
                     organization_id=document.organization_id,
@@ -114,7 +187,7 @@ def ingest_document(
                     knowledge_base_id=document.knowledge_base_id,
                     chunk_index=idx,
                     content=piece,
-                    embedding_json=json.dumps(embedder.embed(piece)),
+                    embedding_json=json.dumps(embedder.embed(embedding_text(document.title, heading, piece))),
                     language=document.language,
                 )
             )

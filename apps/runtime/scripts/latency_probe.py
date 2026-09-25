@@ -231,6 +231,9 @@ async def run(args) -> int:
     print(f"disclosure: agent spoke from {first[0]:.1f}s to {last[1]:.1f}s "
           f"({first[0] - (started - t0):.1f}s after the caller joined, {len(monitor.segments)} audio chunks)")
     n_before = len(monitor.segments)
+    # How long the caller sat in silence before the agent said anything. Under concurrency this is
+    # where a cold job process shows up, so it belongs in the machine-readable result too.
+    answer_wait_s = round(first[0] - (started - t0), 2)
 
     # 2. Play the questions in real time, noting when each question's last sample was captured.
     q0 = time.monotonic()
@@ -320,6 +323,28 @@ async def run(args) -> int:
         if vad_starts:
             print("Inbound lag (question start at the probe -> worker VAD hears speech): "
                   + ", ".join(f"Q{r['question']}={r['inbound_lag_ms']} ms" for r in results))
+
+        # Outbound lag: the worker records the instant the synthesiser produced its first byte, on
+        # this same machine clock, so the remainder is the trip out through LiveKit plus this
+        # probe's own onset threshold. Splitting it says whether a slow reply is the agent
+        # thinking or the audio travelling - the two need completely different fixes.
+        audio_walls = [p["first_audio_wall"] for p in breakdown
+                       if p.get("kind") == "tts" and p.get("first_audio_wall")]
+        for r in results:
+            r["outbound_lag_ms"] = None
+            if r["agent_audio_at_s"] is None:
+                continue
+            heard_wall = wall0 + r["agent_audio_at_s"]
+            # The last first-byte that happened before this reply was heard.
+            produced = [w for w in audio_walls if w <= heard_wall]
+            if produced:
+                r["outbound_lag_ms"] = int((heard_wall - produced[-1]) * 1000)
+        measured = [r for r in results if r["outbound_lag_ms"] is not None]
+        if measured:
+            print("Outbound lag (worker's first audio byte -> heard by this probe): "
+                  + ", ".join(f"Q{r['question']}={r['outbound_lag_ms']} ms" for r in measured))
+            print(f"  (includes this probe's own speech-onset threshold: "
+                  f"{SPEECH_ONSET_FRAMES * FRAME_MS} ms minimum)")
         print("\nWorker-side breakdown (per metric event, in order):")
         for p in breakdown:
             kind = p.get("kind")
@@ -339,7 +364,8 @@ async def run(args) -> int:
                 print(f"  TTS   ttfb={p['ttfb_ms']} ms total={p['duration_ms']} ms "
                       f"for {p['audio_duration_ms']} ms audio "
                       f"streamed={p['streamed']} reused_conn={p['connection_reused']}")
-    out = {"demo_session_id": sid, "organization_id": org_id, "results": results, "breakdown": breakdown,
+    out = {"demo_session_id": sid, "organization_id": org_id, "answer_wait_s": answer_wait_s,
+           "results": results, "breakdown": breakdown,
            "agent_segments": [[round(a, 2), round(b, 2)] for a, b in monitor.segments],
            "max_rms": round(monitor.max_rms)}
     if args.json:

@@ -22,8 +22,22 @@ DEFAULT_CACHE_DIR = pathlib.Path(__file__).resolve().parent.parent / ".cache" / 
 FRAME_MS = 20
 
 
-def cache_key(text: str, language: str, speaker: str, model: str = "bulbul:v3") -> str:
-    raw = json.dumps([text.strip(), language, speaker, model], ensure_ascii=False).encode("utf-8")
+DEFAULT_PACE = 1.0
+DEFAULT_TEMPERATURE = 0.7
+DEFAULT_PITCH = 0.0
+
+
+def cache_key(text: str, language: str, speaker: str, model: str = "bulbul:v3", *,
+              pace: float = DEFAULT_PACE, temperature: float = DEFAULT_TEMPERATURE,
+              pitch: float = DEFAULT_PITCH) -> str:
+    """Identify cached audio by everything that changes how it sounds.
+
+    Delivery belongs in the key: two agents can share a greeting, a language and a voice and still
+    be configured to speak at different speeds, and keying without it hands the second agent the
+    first one's recording.
+    """
+    raw = json.dumps([text.strip(), language, speaker, model, round(pace, 3),
+                      round(temperature, 3), round(pitch, 3)], ensure_ascii=False).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()
 
 
@@ -41,9 +55,12 @@ class SpeechCache:
     def _path(self, key: str) -> pathlib.Path:
         return self._dir / f"{key}.wav"
 
-    def get(self, text: str, language: str, speaker: str) -> tuple[int, bytes] | None:
+    def get(self, text: str, language: str, speaker: str, *, pace: float = DEFAULT_PACE,
+            temperature: float = DEFAULT_TEMPERATURE, pitch: float = DEFAULT_PITCH,
+            ) -> tuple[int, bytes] | None:
         """(sample_rate, pcm16 bytes) if cached, else None. Never synthesises."""
-        key = cache_key(text, language, speaker, self._model)
+        key = cache_key(text, language, speaker, self._model, pace=pace, temperature=temperature,
+                        pitch=pitch)
         if key in self._mem:
             self.hits += 1
             return self._mem[key]
@@ -61,12 +78,18 @@ class SpeechCache:
         return None
 
     def synthesize(self, text: str, language: str, speaker: str, sample_rate: int = 22050,
-                   timeout: float = 20.0) -> tuple[int, bytes] | None:
+                   timeout: float = 20.0, *, pace: float = DEFAULT_PACE,
+                   temperature: float = DEFAULT_TEMPERATURE, pitch: float = DEFAULT_PITCH,
+                   ) -> tuple[int, bytes] | None:
         """Blocking REST synthesis; stores the result. Returns None (and logs nothing) on failure."""
         if not self._api_key:
             return None
+        # pace and pitch are documented on this endpoint; temperature is not, and sending an
+        # unknown field would fail the request and cost every call its cached opening. It still
+        # belongs in the key above, so a differently-configured agent never inherits this audio.
         body = json.dumps({"text": text, "target_language_code": language, "speaker": speaker, "model": self._model,
-                           "speech_sample_rate": sample_rate, "output_audio_codec": "wav"}).encode("utf-8")
+                           "speech_sample_rate": sample_rate, "output_audio_codec": "wav",
+                           "pace": pace, "pitch": pitch}).encode("utf-8")
         headers = {"Content-Type": "application/json", "api-subscription-key": self._api_key}
         req = urllib.request.Request(SARVAM_TTS_URL, data=body, method="POST", headers=headers)
         try:
@@ -80,7 +103,8 @@ class SpeechCache:
             return None
         if channels != 1 or width != 2:
             return None
-        key = cache_key(text, language, speaker, self._model)
+        key = cache_key(text, language, speaker, self._model, pace=pace, temperature=temperature,
+                        pitch=pitch)
         self._mem[key] = (sr, pcm)
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
@@ -93,8 +117,12 @@ class SpeechCache:
             pass
         return sr, pcm
 
-    def get_or_synthesize(self, text: str, language: str, speaker: str) -> tuple[int, bytes] | None:
-        return self.get(text, language, speaker) or self.synthesize(text, language, speaker)
+    def get_or_synthesize(self, text: str, language: str, speaker: str, *, pace: float = DEFAULT_PACE,
+                          temperature: float = DEFAULT_TEMPERATURE, pitch: float = DEFAULT_PITCH,
+                          ) -> tuple[int, bytes] | None:
+        delivery = {"pace": pace, "temperature": temperature, "pitch": pitch}
+        return self.get(text, language, speaker, **delivery) or \
+            self.synthesize(text, language, speaker, **delivery)
 
 
 async def frames_from_pcm(sample_rate: int, pcm: bytes) -> AsyncIterator:

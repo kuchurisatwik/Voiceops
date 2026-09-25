@@ -11,6 +11,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The placeholder key that must never be used outside local development.
 _INSECURE_DEFAULT_KEY = "insecure-dev-key-change-me"
+_INSECURE_EVENT_SECRET = "insecure-dev-event-secret-change-me"
+_INSECURE_RECORDING_SECRET = "insecure-dev-recording-secret-change-me"
 # Minimum key length for HMAC-SHA256 (RFC 7518 §3.2 recommends >= 32 bytes).
 _MIN_SECRET_BYTES = 32
 
@@ -41,9 +43,17 @@ class Settings(BaseSettings):
 
     # Shared secret the realtime runtime uses to HMAC-sign durable call events
     # posted to /internal/events. In prod, from Secrets Manager.
-    internal_event_secret: str = "insecure-dev-event-secret-change-me"
+    internal_event_secret: str = _INSECURE_EVENT_SECRET
     # Secret used to sign short-TTL recording download URLs (local provider).
-    recording_url_secret: str = "insecure-dev-recording-secret-change-me"
+    recording_url_secret: str = _INSECURE_RECORDING_SECRET
+    # Addresses of the load balancers / proxies whose X-Forwarded-For is believed, as a comma list
+    # of IPs or CIDRs ("10.0.0.0/8, 172.16.0.5"). Empty in a deployment means the header is
+    # ignored and the connecting address is the client - anyone can write the header.
+    trusted_proxies: str = ""
+    # Ceilings on the public demo across ALL callers per day, so rotating addresses cannot drain
+    # the paid speech credits (the per-address limits above cannot see that).
+    demo_daily_create_cap: int = 200
+    demo_daily_call_cap: int = 500
     # Default recording retention (decision Q-007).
     recording_retention_days: int = 90
     # Public base URL used when minting signed recording URLs.
@@ -110,6 +120,18 @@ class Settings(BaseSettings):
                     f"APP_SECRET_KEY must be at least {_MIN_SECRET_BYTES} bytes in a "
                     "non-local environment (RFC 7518 §3.2)."
                 )
+            # The internal secret authorises the worker's tool calls - bookings and callbacks for
+            # every tenant - and the recording secret signs download links. Both defaulted to
+            # published values that nothing checked (production-readiness audit, 2026-09-24).
+            for env_name, value, default in (
+                ("APP_INTERNAL_EVENT_SECRET", self.internal_event_secret, _INSECURE_EVENT_SECRET),
+                ("APP_RECORDING_URL_SECRET", self.recording_url_secret, _INSECURE_RECORDING_SECRET),
+            ):
+                if value == default or len(value.encode("utf-8")) < _MIN_SECRET_BYTES:
+                    raise ValueError(
+                        f"{env_name} must be set to a strong value (at least {_MIN_SECRET_BYTES} "
+                        "bytes) in a non-local environment; it is the default or too short."
+                    )
         return self
 
 

@@ -251,9 +251,11 @@ def test_cost_per_minute_uses_measured_minutes_of_metered_calls(db_session):
     db_session.flush()
     usage = {"stt_seconds": 10, "stt_connected_seconds": 120, "tts_characters": 300, "llm_input_tokens": 400,
              "llm_output_tokens": 40, "telephony_minutes": 2.0, "infra_minutes": 2.0, "tool_invocations": 1}
-    # Each metered call: 2 measured minutes priced at today's default rates = 5.80 rupees.
-    good = _mk_call(db_session, org, agent.id, "completed", "handled", 120000, 5.8, now - timedelta(days=1))
-    inflated = _mk_call(db_session, org, agent.id, "completed", "handled", 8_280_000, 5.8, now - timedelta(days=1))
+    # Each metered call: 2 measured minutes at the verified rates = 5.6146 rupees
+    # (2.0 telephony + 1.0 stt + 0.9 tts + 0.0146 llm + 0.0 tool + 1.7 platform).
+    good = _mk_call(db_session, org, agent.id, "completed", "handled", 120000, 5.6146, now - timedelta(days=1))
+    inflated = _mk_call(db_session, org, agent.id, "completed", "handled", 8_280_000, 5.6146,
+                        now - timedelta(days=1))
     _mk_call(db_session, org, agent.id, "completed", "handled", 300000, 100.0, now - timedelta(days=2))  # seeded
     for c in (good, inflated):
         db_session.add(CallEvent(organization_id=org, call_id=c.id, event_type="call.ended",
@@ -262,11 +264,11 @@ def test_cost_per_minute_uses_measured_minutes_of_metered_calls(db_session):
 
     data = business_overview(db_session, org, "7d", now=now)
     cost = data["cost"]
-    # 11.60 rupees over 4 measured minutes, not 111.60 rupees over 145 stored minutes.
-    assert cost["avg_cost_per_minute"] == 2.9
+    # 11.23 rupees over 4 measured minutes, not over 145 stored minutes.
+    assert cost["avg_cost_per_minute"] == 2.81
     assert cost["metered_calls"] == 2 and cost["metered_minutes"] == 4.0 and cost["unmetered_calls"] == 1
     split = cost["per_minute"]
     assert split["telephony"] == 1.0 and split["platform"] == 0.85
     assert round(sum(split.values()), 2) == cost["avg_cost_per_minute"]
     assert cost["excluding_telephony_per_minute"] == round(sum(v for k, v in split.items() if k != "telephony"), 2)
-    assert cost["total_inr"] == 111.6  # spend still counts every call's stored estimate
+    assert cost["total_inr"] == 111.23  # spend still counts every call's stored estimate

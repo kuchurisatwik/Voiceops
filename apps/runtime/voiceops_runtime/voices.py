@@ -58,3 +58,27 @@ DEFAULT_VOICE_MAP = VoiceMap(
         Language.INDIAN_ENGLISH.value: VoiceChoice(voice="aditya"),
     }
 )
+
+# The speakers Sarvam's bulbul:v3 service accepts, as its server listed them on 2026-09-25. The
+# LiveKit plugin checks speakers against its own, older table, which still had "amelia" and "sophia":
+# a demo made with "sophia" passed that check and failed on its first word, every time, because the
+# server refused it ("Speaker 'sophia' is not recognized"). A voice outside this list is swapped
+# for a supported one before the call starts - a different voice beats no voice.
+BULBUL_V3_SPEAKERS = frozenset((
+    "aditya", "ritu", "ashutosh", "priya", "neha", "rahul", "pooja", "rohan", "simran", "kavya", "amit", "dev",
+    "ishita", "shreya", "ratan", "varun", "manan", "sumit", "roopa", "kabir", "aayan", "shubh", "advait", "anand",
+    "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani", "mohit", "kavitha", "rehan", "soham",
+    "rupali",
+))
+# Female voices that were offered once and are gone: the replacement keeps a woman's voice.
+_RETIRED_FEMALE = frozenset(("amelia", "sophia", "anushka", "manisha", "vidya", "arya"))
+FEMALE_FALLBACK = "ritu"
+MALE_FALLBACK = "shubh"
+
+
+def supported_speaker(speaker: str | None) -> str:
+    """``speaker`` when Sarvam accepts it, else the closest supported voice."""
+    name = (speaker or "").strip().lower()
+    if name in BULBUL_V3_SPEAKERS:
+        return name
+    return FEMALE_FALLBACK if name in _RETIRED_FEMALE else MALE_FALLBACK

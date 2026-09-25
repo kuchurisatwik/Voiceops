@@ -17,6 +17,11 @@ from sqlalchemy.pool import StaticPool
 # variables beat the .env file in pydantic-settings, so blank them before settings load.
 for _key in ("APP_LIVEKIT_URL", "APP_LIVEKIT_API_KEY", "APP_LIVEKIT_API_SECRET"):
     os.environ[_key] = ""
+# Retrieval quality is measured by scripts/retrieval_bench.py against real providers. The suite
+# pins the hashed stand-in: it is deterministic, needs no model on disk, and embeds instantly -
+# a real multilingual model would add ~11 s of load and ~13 ms per call to every test that
+# touches a knowledge base, and would make assertions depend on model weights.
+os.environ["VOICEOPS_EMBED_PROVIDER"] = "mock"
 
 from app.db import Base, get_db  # noqa: E402  (after the environment is pinned)
 from app.main import create_app  # noqa: E402
@@ -46,12 +51,15 @@ def client():
     from app.ratelimit import (
         demo_call_limiter,
         demo_email_limiter,
+        demo_global_call_limiter,
+        demo_global_create_limiter,
         demo_ip_limiter,
         login_limiter,
         signup_limiter,
     )
 
-    for limiter in (login_limiter, signup_limiter, demo_ip_limiter, demo_email_limiter, demo_call_limiter):
+    for limiter in (login_limiter, signup_limiter, demo_ip_limiter, demo_email_limiter, demo_call_limiter,
+                    demo_global_create_limiter, demo_global_call_limiter):
         limiter.reset()  # isolate rate-limit state between tests
     with TestClient(app) as c:
         yield c

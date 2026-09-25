@@ -334,12 +334,13 @@
     "Completed": { label: "Completed", meaning: "The caller got what they needed", color: "#059669", icon: "check_circle", pill: "bg-secondary-container/50 text-secondary" },
     "Human Transfer": { label: "Passed to staff", meaning: "The AI handed the call to a person", color: "#ca8a04", icon: "phone_forwarded", pill: "bg-[#b45309]/10 text-[#b45309]" },
     "Partial": { label: "Partly handled", meaning: "Some of the request was completed", color: "#0891b2", icon: "adjust", pill: "bg-[#0891b2]/10 text-[#0e7490]" },
+    "Callback not saved": { label: "Callback not saved", meaning: "The caller wanted a call back and none was saved", color: "#e11d48", icon: "phone_missed", pill: "bg-[#e11d48]/10 text-[#be123c]" },
     "Abandoned": { label: "Caller hung up", meaning: "The caller left before finishing", color: "#7c3aed", icon: "call_end", pill: "bg-[#7c3aed]/10 text-[#6d28d9]" },
     "Failed": { label: "Failed", meaning: "A technical problem ended the call", color: "#dc2626", icon: "error", pill: "bg-error/10 text-error" },
     "In Progress": { label: "In progress", meaning: "The call is still going on", color: "#4f46e5", icon: "pending", pill: "bg-primary-container/10 text-primary-container" },
   };
-  const OUTCOME_ORDER = ["Completed", "Human Transfer", "Partial", "Abandoned", "Failed", "In Progress"];
-  const LOST = new Set(["Failed", "Abandoned"]);
+  const OUTCOME_ORDER = ["Completed", "Human Transfer", "Partial", "Callback not saved", "Abandoned", "Failed", "In Progress"];
+  const LOST = new Set(["Failed", "Abandoned", "Callback not saved"]);
 
   // Goal names come from configuration (snake_case); show what the caller wanted instead.
   const GOAL_LABEL = {
@@ -551,7 +552,9 @@
       if (!s.has_phone) items.push({ sev: "setup", title: "Assign a phone number", detail: "Patients cannot reach the receptionist until a number is connected to an agent.", href: "#/numbers", label: "Phone numbers" });
     }
     if (b.callbacks_requested) items.push({ sev: "high", title: num(b.callbacks_requested) + " caller" + (b.callbacks_requested === 1 ? " is" : "s are") + " waiting for a call back",
-      detail: "The receptionist took their details. Return these calls today.", href: "#/calls", label: "See who called" });
+      detail: "The receptionist took their details. Return these calls today, then mark each one done.", href: "#/requests", label: "Open requests" });
+    if (b.callbacks_missed) items.push({ sev: "high", title: num(b.callbacks_missed) + " caller" + (b.callbacks_missed === 1 ? "" : "s") + " asked to be called back and nothing was saved",
+      detail: "Their number is on the call. Call them back before they go elsewhere.", href: "#/calls", label: "Open calls" });
     if (b.failed_calls) items.push({ sev: "high", title: num(b.failed_calls) + " call" + (b.failed_calls === 1 ? "" : "s") + " failed",
       detail: "A technical problem ended these calls. Open them to see what went wrong.", href: "#/calls", label: "Review calls" });
     const byId = {};
@@ -915,12 +918,20 @@
       "</div>" +
       (cost.per_minute ? '<div class="mt-4 pt-2 border-t border-outline-variant/15">' +
         '<div class="text-xs font-medium text-on-surface mb-1">What a minute is made of</div>' +
+        // Each service on its own line: they are bought separately and priced in different units
+        // (transcription by the second, synthesis by the character, the model by the token), so a
+        // merged "speech" row cannot tell you which one to go after.
         line("Telephony", money(cost.per_minute.telephony) + "/min") +
-        line("Speech to text and voice", money(cost.per_minute.speech) + "/min") +
+        line("Transcription (speech to text)", money(cost.per_minute.stt) + "/min") +
+        line("Voice (text to speech)", money(cost.per_minute.tts) + "/min") +
         line("Language model", money(cost.per_minute.model) + "/min") +
-        line("Tools", money(cost.per_minute.tools) + "/min") +
+        line("Tools", money(cost.per_minute.tools) + "/min",
+             cost.per_minute.tools ? "" : "built-in tools use our own database") +
         line("Platform (LiveKit, compute)", money(cost.per_minute.platform) + "/min") +
         line("Everything except telephony", money(cost.excluding_telephony_per_minute) + "/min") +
+        '<p class="text-[11px] text-on-surface-variant mt-2 leading-relaxed">Transcription, voice and ' +
+        "the language model are billed at Sarvam's published rates. Telephony and platform are " +
+        "per-deployment estimates until your own invoices replace them.</p>" +
         "</div>" : "") +
       '<div class="mt-5 pt-2 border-t border-outline-variant/15">' +
       line("Per appointment booked", booked ? money(cost.total_inr / booked) : "—", booked ? "" : "no bookings this period") +
@@ -1048,7 +1059,7 @@
   };
   const OUTCOME_ICON = {
     "Completed": ["✓", "text-secondary"], "Human Transfer": ["↗", "text-[#b45309]"],
-    "Partial": ["⚠", "text-[#b45309]"], "Failed": ["✕", "text-error"],
+    "Partial": ["⚠", "text-[#b45309]"], "Failed": ["✕", "text-error"], "Callback not saved": ["☏", "text-error"],
     "Abandoned": ["☎", "text-on-surface-variant"], "In Progress": ["•", "text-on-surface-variant"],
   };
   const AGENT_TEMPLATES = [
@@ -1890,7 +1901,7 @@
     // ── Voice speaker list ──────────────────────────────────────────────────
     // Only speakers the Sarvam bulbul:v3 voice accepts; v2-only names (anushka, abhilash, ...)
     // are rejected by the runtime, which would then fall back to a default voice.
-    const FEMALE = ["ritu","pooja","simran","kavya","ishita","shreya","priya","neha","roopa","amelia","sophia",
+    const FEMALE = ["ritu","pooja","simran","kavya","ishita","shreya","priya","neha","roopa",
       "suhani","rupali","tanya","shruti","kavitha"];
     const MALE = ["shubh","rahul","amit","ratan","rohan","dev","manan","sumit","aditya","kabir","varun","aayan",
       "ashutosh","advait"];
@@ -1911,6 +1922,12 @@
     const TEMP_OPTS = [["0.4","Flat"],["0.7","Balanced"],["1.0","Expressive"]];
     const nearestPace = PACE_OPTS.reduce((a,b) => Math.abs(parseFloat(b[0])-rawPace) < Math.abs(parseFloat(a[0])-rawPace) ? b : a)[0];
     const nearestTemp = TEMP_OPTS.reduce((a,b) => Math.abs(parseFloat(b[0])-rawTemp) < Math.abs(parseFloat(a[0])-rawTemp) ? b : a)[0];
+    // Which language speech recognition listens in. Benchmarked 2026-09-23; see the note beside it.
+    const selStt = vs.stt_language === "auto" ? "auto" : "configured";
+    const STT_OPTS = [["configured", "Keep to this agent's language"],
+                      ["auto", "Detect the caller's language"]];
+    const sttOpts = STT_OPTS.map(([v, l]) =>
+      '<option value="' + v + '"' + (v === selStt ? " selected" : "") + ">" + esc(l) + "</option>").join("");
     const paceOpts  = PACE_OPTS.map(([v,l]) => '<option value="' + v + '"' + (v===nearestPace?" selected":"") + ">" + l + "</option>").join("");
     const tempOpts  = TEMP_OPTS.map(([v,l]) => '<option value="' + v + '"' + (v===nearestTemp?" selected":"") + ">" + l + "</option>").join("");
 
@@ -2003,6 +2020,14 @@
             '<div>' +
               lbl("Expressiveness", "auto_awesome") +
               '<select id="cf_temp" class="' + C.input + ' py-1.5 text-[13px] transition-shadow focus:shadow-[0_0_0_3px_rgba(79,70,229,0.12)]">' + tempOpts + "</select>" +
+            '</div>' +
+            '<div>' +
+              lbl("Callers who switch language", "translate") +
+              '<select id="cf_sttlang" class="' + C.input + ' py-1.5 text-[13px] transition-shadow focus:shadow-[0_0_0_3px_rgba(79,70,229,0.12)]">' + sttOpts + "</select>" +
+              '<p class="text-[11px] text-on-surface-variant mt-1 leading-relaxed">' +
+              "Measured: keeping to the agent's language transcribes it exactly but garbles anything " +
+              "else. Detecting the language per sentence lets the agent follow a caller who switches, " +
+              "and slightly degrades its own language. Pick by who calls you.</p>" +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -2236,7 +2261,7 @@
     });
 
     // ── Field change listeners ─────────────────────────────────────────────────
-    ["cf_name","cf_desc","cf_voice","cf_pace","cf_temp","cf_model","cf_kb"].forEach((id) => {
+    ["cf_name","cf_desc","cf_voice","cf_pace","cf_temp","cf_sttlang","cf_model","cf_kb"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener("change", () => { refreshSnapshot(); markUnsaved(); });
       if (el && el.tagName === "INPUT") el.addEventListener("input", markUnsaved);
@@ -2278,6 +2303,7 @@
           speaker: document.getElementById("cf_voice").value,
           pace: isNaN(paceVal) ? 1.0 : paceVal,
           temperature: isNaN(tempVal) ? 0.7 : tempVal,
+          stt_language: document.getElementById("cf_sttlang").value,
         });
         if (voice_settings.pitch == null) voice_settings.pitch = 0;
         if (voice_settings.sample_rate == null) voice_settings.sample_rate = 22050;
@@ -2428,13 +2454,14 @@
 
   async function renderGoalsTab(d, c) {
     c.innerHTML = '<div class="text-sm text-on-surface-variant">Loading…</div>';
-    let templates = [], cfg = null, tools = [], packs = [];
+    let templates = [], cfg = null, tools = [], packs = [], suggested = {};
     try {
-      [templates, cfg, tools, packs] = await Promise.all([
+      [templates, cfg, tools, packs, suggested] = await Promise.all([
         api("/v1/role-templates").catch(() => []),
         api("/v1/agents/" + d.agent_id + "/config"),
         api("/v1/tools").catch(() => []),
         api("/v1/role-packs").catch(() => []),
+        api("/v1/role-packs/suggested?agent_id=" + encodeURIComponent(d.agent_id)).catch(() => ({})),
       ]);
     } catch (e) { c.innerHTML = '<div class="text-sm text-error">' + esc(e.message) + "</div>"; return; }
 
@@ -2484,16 +2511,17 @@
         'hover:border-primary-container hover:bg-primary-container/5 transition"><div class="font-medium text-sm">Something else</div>' +
         '<div class="text-xs text-on-surface-variant mt-1">Write your own: the questions to ask, what to confirm, and which tool to call.</div></button>' : "");
 
-    // One-click setup: the business type decides which jobs to add, and each one is fulfilled
-    // inside VoiceOps until the tenant connects their own system. Recommended first.
-    const haystack = ((d.name || "") + " " + (d.description || "") + " " + (workflow.profile || "")).toLowerCase();
+    // One-click setup: the business type decides which jobs to add and what the receptionist
+    // offers after an answer, and each job is fulfilled inside VoiceOps until the tenant connects
+    // their own system. The recommendation is the server's - the same choice calls are made with.
+    const recommended = (suggested && suggested.pack) || null;
     const scored = (packs || []).map((pk) => ({
       pack: pk,
-      score: (pk.match || []).reduce((n, w) => n + (haystack.indexOf(w) >= 0 ? 1 : 0), 0),
+      score: pk.key === recommended ? 1 : 0,
       done: (pk.jobs || []).length > 0 && (pk.jobs || []).every((k) => {
         const t = (templates || []).find((x) => x.key === k);
         return t && jobs.some((j) => j.name === t.goal.name);
-      }),
+      }) && (!pk.next_step || workflow.next_step === pk.next_step),
     })).sort((a, b) => b.score - a.score);
     const packCards = scored.map(({ pack, score, done }, i) =>
       '<button data-p="' + esc(pack.key) + '" class="job-pack text-left rounded-xl border p-4 transition ' +
@@ -2528,6 +2556,15 @@
       const pack = (packs || []).find((x) => x.key === b.dataset.p);
       const wanted = (pack.jobs || []).map((k) => (templates || []).find((t) => t.key === k)).filter(Boolean);
       if (!wanted.length) {
+        // Nothing to install, but the choice still decides what callers are offered: keep it.
+        if (pack.next_step && workflow.next_step !== pack.next_step) {
+          try {
+            await saveWorkflow(d, cfg, Object.assign({}, workflow, { next_step: pack.next_step }), null, []);
+            toast("Set up — callers are offered an appointment after their questions.");
+            renderGoalsTab(d, c);
+          } catch (e) { toast(e.message, "error"); }
+          return;
+        }
         toast("Nothing to add — appointments, questions and messages are already built in.");
         return;
       }
@@ -2555,6 +2592,8 @@
             description: t.summary } }).catch(() => {});
         }
         workflowNext.goals = goals;
+        // What this business offers after an answer: an appointment, or a call from the team.
+        if (pack.next_step) workflowNext.next_step = pack.next_step;
         await saveWorkflow(d, cfg, workflowNext, null, toolNames);
         toast(wanted.length === 1 ? "Ready — " + wanted[0].label.toLowerCase() + " works on your next call."
                                   : wanted.length + " jobs added. They work on your next call.");
@@ -3592,6 +3631,8 @@
     if (o === "handled" || o === "completed") { cls = "bg-secondary-container/50 text-secondary"; label = "Completed"; }
     else if (o.includes("transfer")) { cls = "bg-[#b45309]/10 text-[#b45309]"; label = "Human transfer"; }
     else if (o === "failed" || o === "error") { cls = "bg-error/10 text-error"; label = "Failed"; }
+    else if (o === "callback_not_taken") { cls = "bg-[#0891b2]/10 text-[#0e7490]"; label = "Callback not saved"; }
+    else if (o === "abandoned") { cls = "bg-[#7c3aed]/10 text-[#6d28d9]"; label = "Caller hung up"; }
     return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ' + cls + '">' + esc(label) + "</span>";
   }
   function statusDot(status) {
@@ -3644,6 +3685,22 @@
   };
 
   // ---- Call detail ----------------------------------------------------------
+  // What each runtime failure code means for whoever is on the hook for the call.
+  const FAILURE_BLURB = {
+    provider_quota: "A speech or language provider refused the request for billing reasons - most "
+      + "likely the account is out of credits. Every call will fail until it is topped up.",
+    speech_recognition_unavailable: "Speech recognition stopped mid-call, so the agent could not "
+      + "hear the caller.",
+    speech_synthesis_unavailable: "Speech synthesis stopped mid-call, so the agent could not speak. "
+      + "The caller heard the greeting and then silence.",
+    language_model_unavailable: "The language model stopped responding mid-call.",
+    voice_not_supported: "The agent's voice is not one the speech service offers, so it could not "
+      + "speak. Pick another voice in the agent's voice settings.",
+    agent_not_running: "No voice agent picked up the call: the worker is not running or cannot "
+      + "reach LiveKit.",
+    voice_service_error: "The call ended with an error from the voice pipeline.",
+  };
+
   async function callDetail(id) {
     app().innerHTML = layout("calls",
       '<a href="#/calls" class="inline-flex items-center gap-1 text-sm text-on-surface-variant hover:text-on-surface mb-4">' + icon("arrow_back", 16) + "All Calls</a>" +
@@ -3674,7 +3731,21 @@
       '<div class="text-sm text-on-surface-variant">' + fmtDate(call.created_at) + (call.language ? " · " + call.language : "") + (call.agent_id ? " · agent " + esc(call.agent_id.slice(0, 8)) : "") + "</div></div>" +
       '<div class="flex gap-2 shrink-0">' +
       (call.status !== "completed" ? '<a href="#/calls" onclick="event.preventDefault();fetch(\'/v1/calls/' + esc(id) + '/terminate\',{method:\'POST\',headers:{Authorization:\'Bearer \'+localStorage.getItem(\'vo_token\')}}).then(()=>location.reload())" class="' + C.ghost + ' text-xs">Terminate</a>' : "") +
-      "</div></div>";
+      "</div></div>" +
+      // A call that says only "failed" is no use to whoever has to act on it. The runtime records
+      // why; show it here rather than making someone read the event timeline.
+      (call.failure_code
+        ? '<div class="p-4 rounded-xl border border-error/30 bg-error/[0.04] mb-6">' +
+          '<div class="flex items-center gap-2 text-sm font-medium text-error">' + icon("error", 16) +
+          "This call failed</div>" +
+          '<p class="text-sm text-on-surface mt-1">' +
+          esc(FAILURE_BLURB[call.failure_code] || "The call could not continue.") + "</p>" +
+          (call.failure_reason
+            ? '<p class="text-[11px] text-on-surface-variant mt-2 font-mono break-all">' +
+              esc(call.failure_reason) + "</p>"
+            : "") +
+          '<p class="text-[11px] text-on-surface-variant mt-1">' + esc(call.failure_code) + "</p></div>"
+        : "");
 
     // ---- KPI strip ---
     const kpis =
@@ -5197,12 +5268,15 @@
   // Every speaker the Sarvam Bulbul v3 voice accepts (kept in sync with the API's ALLOWED_VOICES).
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const VOICES = [
-    ["Female voices", ["ritu", "pooja", "simran", "kavya", "ishita", "shreya", "priya", "neha", "roopa", "amelia", "sophia",
+    ["Female voices", ["ritu", "pooja", "simran", "kavya", "ishita", "shreya", "priya", "neha", "roopa",
       "suhani", "rupali", "tanya", "shruti", "kavitha"].map((v) => [v, cap(v) + (v === "ritu" ? " (default)" : "")])],
     ["Male voices", ["shubh", "rahul", "amit", "ratan", "rohan", "dev", "manan", "sumit", "aditya", "kabir", "varun", "aayan",
       "ashutosh", "advait"].map((v) => [v, cap(v)])],
   ];
   const LANGS = [["en-IN", "English (India)"], ["hi-IN", "Hindi"], ["te-IN", "Telugu"]];
+  // Delivery. Named levels, matching the API's allowed values.
+  const PACES = [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]];
+  const EXPRESSIONS = [["flat", "Flat"], ["balanced", "Balanced"], ["lively", "Lively"]];
   const STATUS = {
     ready: ["#006a61", "Ready to call"], provisioning: ["#4f46e5", "Setting up"], failed: ["#ba1a1a", "Setup failed"],
     expired: ["#777587", "Expired"], claimed: ["#006a61", "Kept as a workspace"], deleted: ["#777587", "Deleted"],
@@ -5217,7 +5291,13 @@
     const room = activeRoom;
     activeRoom = null;
     clearTimers();
-    if (room) { try { await room.disconnect(); } catch (e) { /* already closed */ } }
+    if (!room) return;
+    // On a degraded connection disconnect() can sit unresolved, and anything awaiting it stalls
+    // with it. Leaving the call is a local decision: give the server a moment to be told, then
+    // carry on regardless.
+    try {
+      await Promise.race([room.disconnect(), new Promise((r) => setTimeout(r, 2000))]);
+    } catch (e) { /* already closed */ }
   }
   window.addEventListener("hashchange", () => { if (activeRoom) hangUp(); });
 
@@ -5267,9 +5347,11 @@
       '<textarea id="' + id + '" rows="' + rows + '" placeholder="' + esc(ph) + '" class="' + C.input + ' resize-y d-info"></textarea>' +
       (hint ? '<p class="text-[11px] text-on-surface-variant mt-1">' + esc(hint) + "</p>" : "") + "</div>";
   }
-  function select(id, label, opts) {
+  function select(id, label, opts, sel) {
     // opts: [[value, label], ...] or grouped [[groupLabel, [[value, label], ...]], ...]
-    const option = ([v, l]) => '<option value="' + esc(v) + '">' + esc(l) + "</option>";
+    // `sel` pre-selects a value, so a default need not be listed first to be the default.
+    const option = ([v, l]) =>
+      '<option value="' + esc(v) + '"' + (sel != null && v === sel ? " selected" : "") + ">" + esc(l) + "</option>";
     const body = opts.map((o) => Array.isArray(o[1])
       ? '<optgroup label="' + esc(o[0]) + '">' + o[1].map(option).join("") + "</optgroup>"
       : option(o)).join("");
@@ -5306,6 +5388,10 @@
       '<button type="button" id="d_more" class="inline-flex items-center gap-1 text-sm font-medium text-primary-container hover:underline">' + icon("add", 16) + "Add details by topic (optional)</button>" +
       '<div id="d_topics" class="hidden grid sm:grid-cols-2 gap-4">' + CATS.map(([k, label, ph]) => textarea("d_cat_" + k, label, ph, 3, "", false)).join("") + "</div>" +
       '<div class="grid sm:grid-cols-2 gap-4">' + select("d_lang", "Language", LANGS) + select("d_voice", "Voice", VOICES) + "</div>" +
+      '<div class="grid sm:grid-cols-2 gap-4">' +
+      select("d_pace", "Pace", PACES, "normal") + select("d_expr", "Expressiveness", EXPRESSIONS, "balanced") + "</div>" +
+      '<p class="text-[11px] text-on-surface-variant -mt-2">How the voice delivers the words. Slower and flatter reads ' +
+      "clearer on a noisy phone line; livelier sounds more human.</p>" +
       '<div><label class="' + C.label + '" for="d_greeting">Greeting (optional)</label>' +
       '<input id="d_greeting" maxlength="300" class="' + C.input + '" placeholder="Thanks for calling Apex Dental, how can I help you today?" /></div>' +
       '<div><label class="' + C.label + '" for="d_email">Your email (optional)</label>' +
@@ -5348,6 +5434,7 @@
         const r = await request("POST", "/v1/demos", {
           business_name: name, business_information: info, categories: cats,
           language: val("d_lang"), voice: val("d_voice"),
+          pace: val("d_pace"), expressiveness: val("d_expr"),
           greeting: val("d_greeting").trim() || null, contact_email: val("d_email").trim() || null,
         });
         location.hash = "#/demo/" + r.demo_session_id;
@@ -5396,6 +5483,12 @@
       '<div id="d_timer" class="text-4xl font-bold text-on-surface mt-2" style="font-variant-numeric:tabular-nums">' + fmtTime(seconds) + "</div>" +
       '<div class="text-[11px] text-on-surface-variant mt-1">remaining</div>' +
       '<button id="d_end" class="mt-6 inline-flex items-center gap-1.5 bg-error text-on-error px-5 py-2.5 rounded-xl text-sm font-medium hover:opacity-90 transition-opacity">' + icon("call_end", 18) + "End call</button>" +
+      // Shown only when the browser is blocking playback: without it the call looks connected
+      // but is silent, which is indistinguishable from a broken agent.
+      '<div id="d_unmute_wrap" class="hidden mt-4">' +
+      '<button id="d_unmute" class="inline-flex items-center gap-1.5 bg-primary-container text-on-primary-container px-5 py-2.5 rounded-xl text-sm font-medium hover:opacity-90 transition-opacity">' +
+      icon("volume_up", 18) + "Enable sound</button>" +
+      '<p class="text-[11px] text-on-surface-variant mt-2">Your browser blocked audio until you tap.</p></div>' +
       '<div id="d_audio"></div></div>';
   }
   function endedHtml() {
@@ -5404,6 +5497,25 @@
       '<h2 class="text-lg font-semibold text-on-surface mt-4">Call ended</h2>' +
       '<p class="text-sm text-on-surface-variant mt-1">Thanks for trying VoiceOps. Like what you heard? Keep this demo as your workspace.</p>' +
       '<button id="d_start" class="' + C.ghost + ' mt-6">' + icon("replay", 18) + "Call again</button></div>";
+  }
+  // A call can end three ways and they must not look alike: the agent said goodbye, something we
+  // depend on failed mid-call, or this page cannot reach VoiceOps at all.
+  function failedHtml(message, code) {
+    return '<div class="text-center py-2">' +
+      '<div class="w-20 h-20 rounded-full bg-error/10 flex items-center justify-center mx-auto text-error">' + icon("error", 34) + "</div>" +
+      '<h2 class="text-lg font-semibold text-on-surface mt-4">The call could not continue</h2>' +
+      '<p class="text-sm text-on-surface-variant mt-1 max-w-sm mx-auto">' + esc(message) + "</p>" +
+      (code ? '<p class="text-[11px] text-on-surface-variant mt-2 font-mono">' + esc(code) + "</p>" : "") +
+      '<button id="d_start" class="' + C.ghost + ' mt-6">' + icon("replay", 18) + "Try again</button></div>";
+  }
+  function offlineHtml() {
+    return '<div class="text-center py-2">' +
+      '<div class="w-20 h-20 rounded-full bg-error/10 flex items-center justify-center mx-auto text-error">' + icon("cloud_off", 34) + "</div>" +
+      '<h2 class="text-lg font-semibold text-on-surface mt-4">VoiceOps is not running</h2>' +
+      '<p class="text-sm text-on-surface-variant mt-1 max-w-sm mx-auto">This page cannot reach the VoiceOps server, so calls cannot be placed. ' +
+      "If you are running it yourself, start it and then retry.</p>" +
+      '<p class="text-[11px] text-on-surface-variant mt-2 font-mono">.\\demo.ps1</p>' +
+      '<button id="d_retry" class="' + C.ghost + ' mt-6">' + icon("refresh", 18) + "Retry</button></div>";
   }
   function fmtTime(sec) { const m = Math.floor(sec / 60), s2 = sec % 60; return m + ":" + (s2 < 10 ? "0" : "") + s2; }
   function setStatus(text) { const el = document.getElementById("d_status"); if (el) el.textContent = text; }
@@ -5529,12 +5641,53 @@
       } else if (e.status === 410 || e.status === 409) {
         toast(e.message, "error");
         sessionView(s.demo_session_id);
+      } else if (!e.status) {
+        // fetch itself failed: the server is not answering, so say that rather than "try again".
+        host.innerHTML = offlineHtml();
+        bind("d_retry", "click", () => sessionView(s.demo_session_id));
       } else {
         toast(e.message || "Could not start the call.", "error");
       }
       return;
     }
-    const finish = async () => { await hangUp(); if (document.getElementById("d_call")) { host.innerHTML = endedHtml(); bindStart(s); } };
+    let ending = false;
+    const finish = async () => {
+      // Hanging up is the one action that must never appear to do nothing, so the screen changes
+      // on the click itself rather than after the room has been told. A second press while the
+      // first is still settling must not restart any of this.
+      if (ending) return;
+      ending = true;
+      if (!document.getElementById("d_call")) return;
+      host.innerHTML = endedHtml();
+      bindStart(s);
+      await hangUp();
+      if (!document.getElementById("d_call")) return;
+      // The verdict is only written when the worker shuts the call down, which lands a moment
+      // after the browser leaves the room - so give it a few seconds before believing "completed".
+      for (let i = 0; i < 6; i += 1) {
+        // If the guest has already started another call, this verdict is about the previous one
+        // and must not paint over the call they are on now.
+        if (activeRoom) return;
+        let last;
+        try {
+          last = await request("GET", "/v1/demos/" + s.demo_session_id + "/last-call");
+        } catch (e) {
+          if (e.status) return;              // the server answered, it just has nothing to add
+          if (!document.getElementById("d_call")) return;
+          host.innerHTML = offlineHtml();    // could not reach VoiceOps at all
+          bind("d_retry", "click", () => sessionView(s.demo_session_id));
+          return;
+        }
+        if (activeRoom || !document.getElementById("d_call")) return;
+        if (last && last.status === "failed") {
+          host.innerHTML = failedHtml(last.message, last.code);
+          bindStart(s);
+          return;
+        }
+        if (!last || last.status !== "in_progress") return;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    };
     host.innerHTML = inCallHtml(grant.max_call_seconds);
     bind("d_end", "click", finish);
     try {
@@ -5542,28 +5695,67 @@
       const LK = window.LivekitClient;
       const room = new LK.Room({ adaptiveStream: true, dynacast: true });
       activeRoom = room;
+      // Browsers only play audio that can be traced to a user gesture. When the gesture has gone
+      // stale - the token request and SDK download happen between the click and the connect -
+      // playback is refused and LiveKit reports canPlaybackAudio === false. Surface that instead
+      // of leaving a silent call on screen.
+      let agentIsIn = false;
+      const refreshAudioGate = () => {
+        const blocked = room.canPlaybackAudio === false;
+        const wrap = document.getElementById("d_unmute_wrap");
+        if (wrap) wrap.classList.toggle("hidden", !blocked);
+        // Playback often unblocks a moment after connecting; put the ordinary line back when it
+        // does, or the call reads as broken while the agent is talking perfectly well.
+        setStatus(blocked
+          ? "Tap “Enable sound” to hear your agent."
+          : (agentIsIn ? "Your agent has joined. Say hello!" : "Connected. Your agent is joining…"));
+      };
+      room.on(LK.RoomEvent.AudioPlaybackStatusChanged, refreshAudioGate);
       room.on(LK.RoomEvent.TrackSubscribed, (track) => {
         if (track.kind !== "audio") return;
         const el = track.attach();
         el.autoplay = true;
+        el.playsInline = true;
         const holder = document.getElementById("d_audio");
         if (holder) holder.appendChild(el);
+        // An element appended after playback was refused stays paused until asked again.
+        if (el.play) Promise.resolve(el.play()).catch(refreshAudioGate);
       });
       let agentJoined = false;
-      room.on(LK.RoomEvent.ParticipantConnected, () => { agentJoined = true; setStatus("Your agent has joined. Say hello!"); });
+      // "Enable sound" is the more urgent message; never let a routine status line bury it.
+      const setCallStatus = (text) => { if (room.canPlaybackAudio !== false) setStatus(text); };
+      room.on(LK.RoomEvent.ParticipantConnected, () => {
+        agentJoined = true; agentIsIn = true;
+        setCallStatus("Your agent has joined. Say hello!");
+      });
       room.on(LK.RoomEvent.Disconnected, () => { if (activeRoom === room) finish(); });
       await room.connect(grant.ws_url, grant.token);
-      try { await room.startAudio(); } catch (e) { /* not required on every browser */ }
+      try { await room.startAudio(); } catch (e) { /* reported by refreshAudioGate below */ }
+      refreshAudioGate();
+      bind("d_unmute", "click", async () => {
+        try { await room.startAudio(); } catch (e) { /* the gate stays up and can be tapped again */ }
+        document.querySelectorAll("#d_audio audio").forEach((el) => {
+          if (el.play) Promise.resolve(el.play()).catch(() => {});
+        });
+        refreshAudioGate();
+        if (room.canPlaybackAudio !== false) setStatus("Your agent has joined. Say hello!");
+      });
       await room.localParticipant.setMicrophoneEnabled(true);
-      if (room.remoteParticipants && room.remoteParticipants.size) agentJoined = true;
-      setStatus(agentJoined ? "Your agent has joined. Say hello!" : "Connected. Your agent is joining…");
+      if (room.remoteParticipants && room.remoteParticipants.size) { agentJoined = true; agentIsIn = true; }
+      setCallStatus(agentJoined ? "Your agent has joined. Say hello!" : "Connected. Your agent is joining…");
       // The agent normally joins within 2-3 seconds. If nothing has joined after 25 s the voice
       // worker is down or unreachable: say so and end the call instead of counting down in silence.
       setTimeout(() => {
         if (activeRoom !== room || agentJoined) return;
-        setStatus("The agent could not join this call. Please end the call and try again in a minute.");
-        toast("The voice agent did not join. Please try again shortly.", "error");
-        setTimeout(() => { if (activeRoom === room && !agentJoined) finish(); }, 8000);
+        setStatus("The agent could not join this call.");
+        hangUp().then(() => {
+          if (!document.getElementById("d_call")) return;
+          // Nothing ever answered, so there is no call record to explain it: name the cause here.
+          host.innerHTML = failedHtml(
+            "No voice agent picked up this call. The agent worker is not running or cannot reach LiveKit.",
+            "agent_not_running");
+          bindStart(s);
+        });
       }, 25000);
       startCountdown(grant.max_call_seconds, finish);
     } catch (e) {

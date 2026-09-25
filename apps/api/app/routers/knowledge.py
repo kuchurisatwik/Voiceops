@@ -198,7 +198,7 @@ def search_kb(
         return []  # gate: not a knowledge-style query → no retrieval
     hits = retrieve(
         db, organization_id=principal.organization_id, knowledge_base_id=kb_id,
-        query=payload.query, top_k=payload.top_k, use_cache=False,
+        query=payload.query, top_k=payload.top_k, use_cache=False, whole_rules=True,
     )
     return [RetrievedChunkOut(chunk_id=h.chunk_id, document_id=h.document_id,
                               content=h.content, score=round(h.score, 4)) for h in hits]

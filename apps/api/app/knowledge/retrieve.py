@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -28,14 +29,52 @@ from app.models import DocumentChunk, KnowledgeBase
 
 logger = logging.getLogger(__name__)
 
-# Lightweight relevance gate: knowledge-style intents. Multilingual (ADR-0001).
+# Lightweight relevance gate: knowledge-style intents.
+#
+# This list said "multilingual" while containing only ASCII. Sarvam transcribes a Telugu caller
+# into Telugu script, not into romanised Telugu, so "ఎంత" never matched "enta" and every knowledge
+# question on a Telugu or Hindi call was dropped before retrieval ran - the caller was told we do
+# not have the information, however well the knowledge base covered it. Measured on the furniture
+# profile of scripts/live_agent_demo.py: 4 of 4 non-English questions returned nothing.
+#
+# The English half was thin for a different reason: the "?" escape above only fires on typed text,
+# and STT does not emit a question mark, so on a call the *shape* of the question has to match
+# here. "is there a warranty on mattresses" matched nothing and was dropped too.
+#
+# Being generous costs little: retrieval is the caller's own question, the relevance threshold in
+# retrieve() still returns nothing for a query the knowledge base does not answer, and on the
+# runtime path the engine has already classified the utterance as a question before it asks
+# (worker.search_knowledge, "question intents only") - this gate is the second filter, not the
+# first. Letting a non-question through wastes one embedding; dropping a question loses the answer.
 _KNOWLEDGE_HINTS = (
-    "policy", "cancel", "refund", "insurance", "cost", "price", "charge", "fee",
+    # Topics a caller asks about
+    "policy", "cancel", "refund", "insurance", "cost", "price", "charge", "fee", "rate",
     "document", "bring", "prepare", "service", "treatment", "offer", "available",
-    "how", "what", "why", "which", "do you", "can i", "kya", "kaise", "enti", "ela",
+    "warranty", "guarantee", "deliver", "timing", "hours", "open", "close", "address",
+    "location", "emi", "instal", "discount", "payment", "accept", "cover",
+    # Question shapes, for the transcript of a spoken question with no question mark
+    "how", "what", "why", "which", "when", "where", "who",
+    "do you", "does", "did you", "are you", "is there", "are there", "is it", "any ",
+    "can i", "could i", "can you", "tell me", "i want to know",
+    # Hindi, in Devanagari as the transcriber produces it, and romanised
+    "क्या", "कैसे", "कितना", "कितने", "कब", "कहाँ", "कहां", "कौन", "बता", "मिलता", "हैं क्या",
+    "kya", "kaise", "kitna", "kitne", "kab", "kahan",
+    # Telugu, in Telugu script as the transcriber produces it, and romanised
+    "ఏమి", "ఏంటి", "ఎంత", "ఎలా", "ఎప్పుడు", "ఎక్కడ", "ఎవరు", "ఉందా", "ఉన్నాయా", "చెప్ప", "ఇస్తారా",
+    "తెరుస్తారు", "ధర", "సమయం",
+    "enti", "enta", "ela", "eppudu", "ekkada",
 )
 
 _CACHE_MAX_ENTRIES = 2048
+
+# Match small, hand over whole. A small passage is what finds the right place in a document; the
+# model needs the rule around it. A policy's exceptions sit in the paragraphs next to its main
+# rule ("full refund more than 24 hours ahead" / "surgery: non-refundable within 72 hours"), and
+# how those rank against each other is a coin toss in a second language - measured, the surgical
+# exception came third for a Telugu question, 0.007 behind a sentence about walk-ins. A model
+# handed only the first rule answers with confidence and is wrong.
+_WHOLE_DOCUMENT_CHARS = 1200    # a short document - a clinic's policy page - goes over whole
+_NEIGHBOURS = 1                 # in a longer one, the paragraph before and after the match
 
 
 @dataclass
@@ -46,10 +85,32 @@ class RetrievedChunk:
     score: float
 
 
+# Devanagari and Telugu. A hint list cannot cover these: Telugu marks the question on the verb,
+# and the verb ending runs to dozens of forms - "చేస్తారు", "ఇస్తారు", "తెరుస్తారు", "ఉంటారా" - so
+# enumerating them is a losing game. "మీరు ఏ కంపెనీలతో పని చేస్తారు" reached this gate with no listed word in it.
+_INDIC = ((0x0900, 0x097F), (0x0C00, 0x0C7F))
+_YES_NO_OPENER = re.compile(r"^(?:is|are|am|was|were|do|does|did|can|could|will|would|should|shall|may|"
+                            r"might|have|has)\b")
+
+
+def _has_indic_script(text: str) -> bool:
+    return any(any(lo <= ord(ch) <= hi for lo, hi in _INDIC) for ch in text)
+
+
 def is_knowledge_query(text: str) -> bool:
     """Cheap gate: is this a knowledge-style question worth retrieving for?"""
     low = f" {text.lower().strip()} "
     if "?" in text:
+        return True
+    # More than a two-word acknowledgement, written in a script the caller speaks: let the
+    # relevance threshold decide rather than a word list. Hindi and Telugu fillers are one or two
+    # words ("सरे", "अलागु", "ठीक है"), so the short ones are still gated out here.
+    if _has_indic_script(low) and len(low.split()) > 2:
+        return True
+    # A spoken yes/no question starts with its verb and arrives with no question mark: "is
+    # rescheduling free", "can my son come alone". The runtime has already decided it is a
+    # question before asking; dropping it here left the model to answer a policy it never saw.
+    if _YES_NO_OPENER.match(low.strip()):
         return True
     return any(hint in low for hint in _KNOWLEDGE_HINTS)
 
@@ -142,9 +203,15 @@ def retrieve(
     min_score: float = 0.05,
     embedder: EmbeddingProvider | None = None,
     use_cache: bool = True,
+    whole_rules: bool = False,
 ) -> list[RetrievedChunk]:
-    """Return the top-k most relevant chunks for a query, tenant/KB scoped."""
-    cache_key = _cache.key(organization_id, knowledge_base_id, query, top_k)
+    """Return the top-k most relevant chunks for a query, tenant/KB scoped.
+
+    ``whole_rules`` returns each match with the text around it (see ``_with_context``): what a
+    model answering a caller needs, rather than what scored best in isolation.
+    """
+    cache_key = _cache.key(organization_id, knowledge_base_id,
+                           query + ("\x00whole" if whole_rules else ""), top_k)
     if use_cache:
         cached = _cache.get(cache_key)
         if cached is not None:
@@ -187,10 +254,44 @@ def retrieve(
         if score >= min_score:
             scored.append(RetrievedChunk(chunk.id, chunk.document_id, chunk.content, score))
     scored.sort(key=lambda c: c.score, reverse=True)
-    result = scored[:top_k]
+    result = _with_context(scored, candidates, top_k) if whole_rules else scored[:top_k]
     if use_cache:
         _cache.put(cache_key, result)
     return result
+
+
+def _with_context(scored: list[RetrievedChunk], candidates: list, top_k: int) -> list[RetrievedChunk]:
+    """The best matches, each widened to the rule it belongs to, without repeating any text.
+
+    A short document is returned whole; a long one as the matched paragraph and its neighbours.
+    Two matches in the same short document become one passage, and the next-best match from
+    elsewhere takes the freed place, so the model still gets ``top_k`` distinct passages.
+    """
+    by_doc: dict[str, list[tuple[int, str]]] = {}
+    position: dict[str, int] = {}
+    for chunk in candidates:
+        by_doc.setdefault(chunk.document_id, []).append((chunk.chunk_index, chunk.content))
+        position[chunk.id] = chunk.chunk_index
+    for rows in by_doc.values():
+        rows.sort(key=lambda row: row[0])
+
+    out: list[RetrievedChunk] = []
+    covered: dict[str, set[int]] = {}
+    for hit in scored:
+        if len(out) >= top_k:
+            break
+        rows = by_doc.get(hit.document_id, [])
+        whole = sum(len(text) for _, text in rows) <= _WHOLE_DOCUMENT_CHARS
+        at = position.get(hit.chunk_id, 0)
+        wanted = {i for i, _ in rows if whole or abs(i - at) <= _NEIGHBOURS}
+        seen = covered.setdefault(hit.document_id, set())
+        fresh = wanted - seen
+        if not fresh:
+            continue                      # already handed over as part of a better match
+        seen |= fresh
+        text = "\n\n".join(content for i, content in rows if i in fresh)
+        out.append(RetrievedChunk(hit.chunk_id, hit.document_id, text, hit.score))
+    return out
 
 
 def invalidate_cache(organization_id: str, knowledge_base_id: str | None = None) -> int:

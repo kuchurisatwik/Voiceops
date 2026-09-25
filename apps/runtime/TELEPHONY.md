@@ -1,11 +1,11 @@
-﻿# VoiceOps Telephony (Exotel -> SIP -> LiveKit -> Agent Worker)
+﻿# VoiceOps Telephony (Provider -> SIP -> LiveKit -> Agent Worker)
 
-This is the live-call path. A caller dials your Exotel number, Exotel forwards the
-call over SIP to LiveKit, LiveKit drops it in a room, and the agent worker
-(Sarvam STT + LLM + TTS) talks to the caller.
+This is the live-call path. A caller dials your number, your telephony provider
+(Plivo or Exotel - see Step 4) forwards the call over SIP to LiveKit, LiveKit drops
+it in a room, and the agent worker (Sarvam STT + LLM + TTS) talks to the caller.
 
 ```
-Caller -> Exotel number -> SIP -> LiveKit trunk -> room -> Agent Worker -> VoiceOps
+Caller -> your number -> SIP -> LiveKit trunk -> room -> Agent Worker -> VoiceOps
 ```
 
 ## Prerequisites
@@ -38,7 +38,14 @@ Add the number under **Phone Numbers** and choose which agent answers it. This i
 when a call arrives, the worker asks the control plane who owns the number that was dialled
 (`POST /internal/phone-numbers/lookup`, signed) and answers as that tenant's agent. Numbers that
 are released, unassigned, or claimed by two tenants do not resolve, and the worker falls back to
-`VOICEOPS_DEFAULT_ORG` / `VOICEOPS_DEFAULT_AGENT`.
+`VOICEOPS_DEFAULT_ORG` / `VOICEOPS_DEFAULT_AGENT`; with no default set, the caller hears "please
+call back in a few minutes" and the call ends.
+
+If the control plane cannot be reached at all, the worker uses the route it last received for that
+number. It never falls back to the default then: the caller could belong to any business, and
+answering as the default would book them into the wrong one. With no remembered route, the caller
+hears the same apology and the call ends. The agent's config works the same way: a failed fetch
+reuses the last config received rather than answering as a nameless receptionist.
 
 ## Step 3 - Create the LiveKit SIP trunk + dispatch rule
 
@@ -63,7 +70,46 @@ room and dispatches the `voiceops-inbound` agent. The script prints the LiveKit
 SIP address at the end (for this project: `voiceops-dhf71vni.sip.livekit.cloud`).
 Confirm the exact address in LiveKit Cloud > Telephony > SIP.
 
-## Step 4 - Point Exotel at LiveKit (do this with Exotel support)
+## Step 4 - Point your provider at LiveKit
+
+Pick ONE provider. Plivo is self-serve and is the faster path; Exotel needs a support ticket.
+
+### Option A - Plivo (recommended: no support ticket)
+
+Plivo's SIP trunking product is called **Zentrunk**, and you configure it yourself in the console.
+
+1. **Create the account in the India data region.** This CANNOT be changed later, and Indian
+   numbers are only available to India-region accounts. Getting this wrong means starting over.
+2. **Clear KYC** (Compliance > create an application, select India). You need a business
+   registration document (Certificate of Incorporation from MCA, or an Udyam/MSME certificate)
+   AND a tax document (business PAN or GST certificate). Both are mandatory. Review is usually
+   minutes, up to one business day.
+3. **Buy a number** under Phone Numbers > Buy Numbers.
+4. **Zentrunk > Inbound Trunks > Create New Inbound Trunk.** For the Primary URI, add a new URI
+   pointing at the LiveKit SIP address with the transport appended:
+
+   ```
+   voiceops-dhf71vni.sip.livekit.cloud;transport=tls
+   ```
+
+   (`;transport=tcp` also works and is Plivo's default; TLS is preferable and must match on both
+   sides.)
+5. **Attach the number to the trunk:** Phone Numbers > Your Numbers > pick the number > set its
+   application to the inbound trunk.
+6. **Secure the LiveKit trunk by that number** - see the note below, this step is required.
+
+Plivo does not send SIP digest credentials on inbound calls, so the credentials the trunk was
+created with will REJECT it. Re-run the setup script with the number to switch the trunk over:
+
+```
+.venv/Scripts/python.exe scripts/setup_sip_trunk.py --numbers +91XXXXXXXXXX
+```
+
+That updates the existing trunk in place (the trunk id and dispatch rule are kept) and removes
+the credentials. If Plivo's calls still do not arrive, fall back to their published Zentrunk
+source IPs with `--allowed-addresses`.
+
+### Option B - Exotel (do this with Exotel support)
 
 Exotel's App Bazaar voicebot flow is NOT used here. You want Exotel to forward
 the raw call over SIP. Click "Talk to our Telephony Expert" in the Exotel
@@ -86,14 +132,14 @@ Important:
 ## Step 5 - Verify
 
 1. Worker running (Step 1), number assigned to an agent (Step 2), trunk created (Step 3).
-2. Exotel forwarding live (Step 4).
+2. Your provider forwarding live (Step 4).
 3. Call your number from a verified phone.
 4. You should hear the disclosure, then the agent.
 5. Open the control-plane Calls screen - the call, transcript, and cost appear.
 
 ## Troubleshooting
 
-- Call rings, no answer: the dispatch rule or Exotel SIP forward is wrong. Re-run
+- Call rings, no answer: the dispatch rule or the provider's SIP forward is wrong. Re-run
   `setup_sip_trunk.py --dry-run` and confirm a rule dispatches `voiceops-inbound`.
 - The wrong agent answers: the number is not assigned in the console, or two workspaces hold it.
   The worker logs `[setup] ... identity resolved routed_by=<number>` when the lookup decided.

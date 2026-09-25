@@ -4,35 +4,173 @@
     "label": "Restaurant, takeaway or bakery",
     "summary": "Answers menu and timing questions from your notes, and takes delivery orders end to end.",
     "adds": "Takes an order",
-    "match": ["restaurant", "takeaway", "biryani", "cafe", "coffee", "food", "kitchen", "dhaba", "pizza",
-              "bakery", "sweets", "catering", "tiffin", "hotel"],
-    "jobs": ["order_taking"]
+    "match": [
+      "restaurant",
+      "takeaway",
+      "biryani",
+      "cafe",
+      "food",
+      "dhaba",
+      "pizza",
+      "bakery",
+      "sweets",
+      "catering",
+      "tiffin"
+    ],
+    "name_match": [
+      "coffee",
+      "kitchen",
+      "hotel"
+    ],
+    "jobs": [
+      "order_taking"
+    ]
   },
   {
     "key": "service_centre",
     "label": "Service, repair or maintenance",
     "summary": "Answers questions from your notes and raises a ticket with the problem, how urgent it is and a number to call back.",
     "adds": "Raises a support ticket",
-    "match": ["service", "repair", "repairs", "electronics", "appliance", "appliances", "garage", "mechanic",
-              "plumb", "electric", "support", "maintenance", "amc", "workshop"],
-    "jobs": ["support_ticket"]
+    "match": [
+      "service",
+      "repair",
+      "repairs",
+      "electronics",
+      "appliance",
+      "appliances",
+      "garage",
+      "mechanic",
+      "plumb",
+      "electric",
+      "support",
+      "maintenance",
+      "amc",
+      "workshop"
+    ],
+    "jobs": [
+      "support_ticket"
+    ],
+    "generic": [
+      "service",
+      "support",
+      "maintenance"
+    ],
+    "stems": [
+      "plumb",
+      "electric"
+    ]
   },
   {
     "key": "sales_office",
     "label": "Sales or enquiry line",
     "summary": "Answers questions from your notes and captures who called, what they want and their number.",
     "adds": "Captures a lead",
-    "match": ["sales", "enquiry", "real estate", "properties", "property", "builder", "coaching", "institute",
-              "academy", "agency", "insurance", "finance", "loans", "travel", "tours"],
-    "jobs": ["lead_capture"]
+    "match": [
+      "sales",
+      "enquiry",
+      "real estate",
+      "properties",
+      "property",
+      "builder",
+      "coaching",
+      "institute",
+      "academy",
+      "agency",
+      "insurance",
+      "finance",
+      "loans",
+      "travel",
+      "tours",
+      "furniture",
+      "showroom",
+      "sofa",
+      "mattress",
+      "wardrobe",
+      "education",
+      "educational",
+      "tuition",
+      "classes",
+      "consultancy",
+      "broker",
+      "brokers",
+      "policy",
+      "policies",
+      "mutual fund",
+      "investment",
+      "investments"
+    ],
+    "jobs": [
+      "lead_capture"
+    ],
+    "generic": [
+      "institute",
+      "academy",
+      "agency"
+    ]
   },
   {
     "key": "clinic",
     "label": "Clinic, doctor or salon",
     "summary": "Books, moves and cancels appointments, answers questions from your notes, and takes messages. Every agent can already do this.",
     "adds": "Nothing to add — it is all built in",
-    "match": ["clinic", "dental", "dentist", "doctor", "hospital", "physio", "medical", "health", "salon",
-              "spa", "parlour", "veterinary", "diagnostic"],
-    "jobs": []
+    "match": [
+      "clinic",
+      "dental",
+      "dentist",
+      "doctor",
+      "hospital",
+      "physio",
+      "medical",
+      "health",
+      "salon",
+      "spa",
+      "parlour",
+      "veterinary",
+      "diagnostic"
+    ],
+    "jobs": [],
+    "generic": [
+      "health"
+    ],
+    "stems": [
+      "physio",
+      "gastro",
+      "cardio",
+      "ortho",
+      "neuro",
+      "derma",
+      "onco",
+      "nephro",
+      "uro",
+      "pedia",
+      "paedia",
+      "gynae",
+      "gyneco",
+      "ophthal",
+      "ayur",
+      "homeo"
+    ],
+    "name_match": [
+      "eye",
+      "nethralaya",
+      "medical sciences",
+      "skin",
+      "dermatology",
+      "gastroenterology",
+      "cardiology",
+      "orthopaedic",
+      "orthopedic",
+      "neurology",
+      "urology",
+      "oncology",
+      "gastro",
+      "cardio",
+      "ortho",
+      "neuro",
+      "onco",
+      "nephro",
+      "uro",
+      "ophthal"
+    ]
   }
 ]

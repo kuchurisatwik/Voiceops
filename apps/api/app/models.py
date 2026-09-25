@@ -12,6 +12,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
+# A call's id is the LiveKit room name the runtime reports ("voiceops-demo-<uuid>-<suffix>" is 57
+# characters), not a UUID the API makes up. 36 fitted the UUIDs only: SQLite never checked, and
+# Postgres refused every real call (migration 0017).
+CALL_ID_LENGTH = 128
+
 
 def _uuid() -> str:
     return str(uuid.uuid4())
@@ -192,7 +197,7 @@ class Customer(Base):
 class Call(Base):
     __tablename__ = "calls"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(String(CALL_ID_LENGTH), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("organizations.id"), index=True, nullable=False
     )
@@ -220,7 +225,7 @@ class CallEvent(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
-    call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(CALL_ID_LENGTH), ForeignKey("calls.id"), index=True, nullable=False)
     session_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -234,7 +239,7 @@ class Transcript(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
-    call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(CALL_ID_LENGTH), ForeignKey("calls.id"), index=True, nullable=False)
     segments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     language: Mapped[str | None] = mapped_column(String(16), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
@@ -246,7 +251,7 @@ class Recording(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
-    call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(CALL_ID_LENGTH), ForeignKey("calls.id"), index=True, nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     retention_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -342,7 +347,7 @@ class ToolExecution(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     tool_id: Mapped[str] = mapped_column(String(36), ForeignKey("tool_definitions.id"), index=True, nullable=False)
-    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    call_id: Mapped[str | None] = mapped_column(String(CALL_ID_LENGTH), index=True, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False)  # succeeded|failed|denied|timeout
     arguments_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # sanitized
@@ -375,7 +380,7 @@ class CustomerRequest(Base):
     organization_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("organizations.id"), index=True, nullable=False
     )
-    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    call_id: Mapped[str | None] = mapped_column(String(CALL_ID_LENGTH), index=True, nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     reference: Mapped[str] = mapped_column(String(32), nullable=False)
     kind: Mapped[str] = mapped_column(String(40), default="request", nullable=False)
@@ -410,7 +415,7 @@ class Appointment(Base):
     organization_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("organizations.id"), index=True, nullable=False
     )
-    call_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    call_id: Mapped[str | None] = mapped_column(String(CALL_ID_LENGTH), index=True, nullable=True)
     booking_id: Mapped[str] = mapped_column(String(32), nullable=False)
     date: Mapped[str] = mapped_column(String(32), index=True, nullable=False)  # YYYY-MM-DD
     slot: Mapped[str] = mapped_column(String(32), nullable=False)  # e.g. "4:30 PM"
@@ -448,7 +453,7 @@ class GoalResult(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     goal_id: Mapped[str] = mapped_column(String(36), ForeignKey("goals.id"), index=True, nullable=False)
-    call_id: Mapped[str] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(CALL_ID_LENGTH), ForeignKey("calls.id"), index=True, nullable=False)
     achieved: Mapped[bool] = mapped_column(default=False, nullable=False)
     detail_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
@@ -592,7 +597,9 @@ class UsageEvent(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     organization_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
-    call_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("calls.id"), index=True, nullable=True)
+    call_id: Mapped[str | None] = mapped_column(
+        String(CALL_ID_LENGTH), ForeignKey("calls.id"), index=True, nullable=True
+    )
     kind: Mapped[str] = mapped_column(String(32), default="call_minutes", nullable=False)
     quantity: Mapped[float] = mapped_column(default=0.0, nullable=False)  # billable minutes
     cost_inr: Mapped[float] = mapped_column(default=0.0, nullable=False)  # provider cost (COGS)

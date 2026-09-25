@@ -33,6 +33,17 @@ _DANGLING = frozenset((
     "और", "aur", "या", "ya", "फिर", "phir", "तो", "toh", "matlab", "मतलब", "और फिर",
     "అండ్", "మరియు", "లేదా", "ఇంకా", "ఇంకో", "అంటే", "inka", "leda", "mariyu", "ante",
 ))
+# English said by a Telugu or Hindi caller comes back in their script, so the same hanging words
+# arrive as "దెన్" (then), "లైక్" (like), "सो" (so). None matched, and a caller pausing after
+# "...అనుకుంటున్నానండి లైక్." was answered with a 21 s services list they then talked over.
+_SCRIPT_DANGLING = frozenset((
+    "దెన్", "లైక్", "సో", "బట్", "ఆర్", "ఫర్", "విత్", "ఇఫ్", "బికాజ్", "దట్", "ద", "అ", "ఉమ్", "అమ్", "టు", "ఆఫ్",
+    "మై", "लाइक", "एंड", "सो", "बट", "देन", "फॉर", "द", "टू", "ऑफ", "माय",
+))
+# A bare "you" / "I" / "we" with nothing after it and no full stop is the start of a sentence
+# ("మీరు" was committed as a turn of its own and sent to the knowledge base). Not "నాకు"/"మీకు"
+# (to me / to you): those close complete Telugu sentences ("థర్స్డే కావాలి నాకు").
+_OPEN_PRONOUNS = frozenset(("మీరు", "నేను", "మేము", "मैं", "आप", "हम"))
 _TRAILING_PUNCT = re.compile(r"[\s\.।!?]+$")
 
 
@@ -77,7 +88,9 @@ class RuleTurnDetector:
         if text.endswith(","):
             return 0.0
         last = _TRAILING_PUNCT.sub("", text).rsplit(maxsplit=1)[-1].lower().strip("\"'")
-        if last in _DANGLING:
+        if last in _DANGLING or last in _SCRIPT_DANGLING:
+            return 0.0
+        if last in _OPEN_PRONOUNS and not text.rstrip().endswith((".", "?", "!", "।")):
             return 0.0
         if awaiting == "phone_number":
             digits = S.digits_from_words(text, self._language())

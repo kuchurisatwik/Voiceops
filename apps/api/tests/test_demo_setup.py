@@ -198,6 +198,7 @@ def test_create_demo_provisions_a_ready_runtime_resolvable_agent(client):
         "services": ["general dentistry", "root canal treatment", "dental implants", "braces"],
         "escalation": {"max_failed_attempts": 3},
         "close_after_goal": True,
+        "next_step": "book",           # a clinic: the next step after an answer is a booking
     }
 
 
@@ -716,11 +717,12 @@ def test_property_sessions_never_share_resources(client, n):
 def test_every_bulbul_v3_voice_is_accepted_and_v2_only_voices_are_not(client):
     from app.services.demo_service import ALLOWED_VOICES, FEMALE_VOICES, MALE_VOICES
 
-    assert len(ALLOWED_VOICES) == 30 and set(FEMALE_VOICES).isdisjoint(MALE_VOICES)
-    for voice in ("ashutosh", "kavitha", "aditya", "sophia"):
+    assert len(ALLOWED_VOICES) == 28 and set(FEMALE_VOICES).isdisjoint(MALE_VOICES)
+    for voice in ("ashutosh", "kavitha", "aditya", "suhani"):
         d = create_demo(client, voice=voice)
         assert d["status"] == "ready", (voice, d)
-    for voice in ("anushka", "abhilash", "nobody"):
+    # "sophia" and "amelia" were in the plugin's table but Sarvam's server refuses them (2026-09-25).
+    for voice in ("anushka", "abhilash", "nobody", "sophia", "amelia"):
         r = client.post("/v1/demos", json=_payload(voice=voice), headers={"X-Forwarded-For": _ip()})
         assert r.status_code == 400, voice  # DemoValidationError
         assert "Voice must be one of" in r.text
@@ -795,3 +797,109 @@ def test_a_clinic_demo_is_left_with_the_built_in_jobs_only(client):
         "agent_id": d["console_env"]["VOICEOPS_DEFAULT_AGENT"]}).json()
     assert "goals" not in (cfg["workflow"] or {})
     assert "create_order" not in cfg["tool_names"]
+
+
+# --- Delivery: pace and expressiveness --------------------------------------
+
+def test_delivery_defaults_to_normal_and_balanced(client):
+    """A guest who touches neither control gets the settings tuned for a phone line."""
+    d = create_demo(client)
+    org_id, agent_id, _ = _ids(d)
+    voice = _runtime_config(client, org_id, agent_id)["voice_settings"]
+    assert voice["pace"] == demo_service.PACE_LEVELS[demo_service.DEFAULT_PACE]
+    assert voice["temperature"] == demo_service.EXPRESSIVENESS_LEVELS[demo_service.DEFAULT_EXPRESSIVENESS]
+
+
+def test_delivery_choices_reach_the_voice_the_worker_builds(client):
+    """The named level the guest picked becomes the number the TTS is constructed with."""
+    d = create_demo(client, pace="slow", expressiveness="lively")
+    org_id, agent_id, _ = _ids(d)
+    voice = _runtime_config(client, org_id, agent_id)["voice_settings"]
+    assert voice["pace"] == demo_service.PACE_LEVELS["slow"] == 0.8
+    assert voice["temperature"] == demo_service.EXPRESSIVENESS_LEVELS["lively"] == 1.0
+    # The rest of the voice is untouched by these two controls.
+    assert voice["speaker"] == "ritu" and voice["language"] == "en-IN"
+
+
+def test_delivery_levels_are_case_insensitive(client):
+    d = create_demo(client, pace="FAST", expressiveness="Flat")
+    org_id, agent_id, _ = _ids(d)
+    voice = _runtime_config(client, org_id, agent_id)["voice_settings"]
+    assert voice["pace"] == 1.2 and voice["temperature"] == 0.3
+
+
+def test_an_unknown_delivery_level_is_refused_with_an_explanation(client):
+    """A number or a made-up level must not reach the synthesiser as-is."""
+    for field, bad in (("pace", "turbo"), ("expressiveness", "0.9")):
+        body = create_demo(client, expect=400, **{field: bad})
+        assert field in body["detail"].lower()
+
+
+# --- telling the guest a call failed ----------------------------------------
+
+def _end_call(client, d, org_id, agent_id, suffix, payload):
+    call_id = f"voiceops-demo-{d['demo_session_id']}-{suffix}"
+    assert _signed(client, "/internal/events", {
+        "organization_id": org_id, "call_id": call_id, "event_type": "call.started",
+        "agent_id": agent_id, "direction": "inbound", "session_id": suffix,
+    }).status_code == 202
+    assert _signed(client, "/internal/events", {
+        "organization_id": org_id, "call_id": call_id, "event_type": "call.ended",
+        "agent_id": agent_id, "payload": payload,
+    }).status_code == 202
+    return call_id
+
+
+def test_a_call_that_never_happened_reports_nothing(client):
+    d = create_demo(client)
+    body = client.get(f"/v1/demos/{d['demo_session_id']}/last-call").json()
+    assert body == {"status": "none", "code": None, "message": None}
+
+
+def test_a_good_call_is_not_dressed_up_as_a_failure(client):
+    d = create_demo(client)
+    org_id, agent_id, _ = _ids(d)
+    _end_call(client, d, org_id, agent_id, "ok", {"status": "completed", "outcome": "handled", "duration_ms": 9000})
+    body = client.get(f"/v1/demos/{d['demo_session_id']}/last-call").json()
+    assert body["status"] == "completed" and body["code"] is None
+
+
+def test_a_failed_call_explains_itself_without_naming_the_provider(client):
+    """What the guest is shown after a call that died mid-sentence."""
+    d = create_demo(client)
+    org_id, agent_id, _ = _ids(d)
+    _end_call(client, d, org_id, agent_id, "bad", {
+        "status": "failed", "outcome": "error", "duration_ms": 4000,
+        "failure": {"code": "provider_quota",
+                    "message": "The voice service is temporarily unavailable. Please try again in a few minutes.",
+                    "detail": "sarvam: Credits exhausted. Add credits in the console"},
+    })
+    body = client.get(f"/v1/demos/{d['demo_session_id']}/last-call").json()
+    assert body["status"] == "failed" and body["code"] == "provider_quota"
+    assert "unavailable" in body["message"]
+    # The operator's detail stays on the call record; the guest never sees it.
+    assert "sarvam" not in body["message"].lower() and "credits" not in body["message"].lower()
+
+
+def test_a_failure_with_no_reason_still_gets_a_sentence(client):
+    """An older worker, or a crash before the cause was known, must not render an empty card."""
+    d = create_demo(client)
+    org_id, agent_id, _ = _ids(d)
+    _end_call(client, d, org_id, agent_id, "bare", {"status": "failed", "outcome": "error", "duration_ms": 1000})
+    body = client.get(f"/v1/demos/{d['demo_session_id']}/last-call").json()
+    assert body["status"] == "failed" and body["code"] == "voice_service_error"
+    assert body["message"] and "unavailable" in body["message"]
+
+
+def test_the_last_call_is_the_one_reported(client):
+    d = create_demo(client)
+    org_id, agent_id, _ = _ids(d)
+    _end_call(client, d, org_id, agent_id, "one", {
+        "status": "failed", "outcome": "error", "duration_ms": 1000,
+        "failure": {"code": "provider_quota", "message": "unavailable"}})
+    _end_call(client, d, org_id, agent_id, "two", {"status": "completed", "outcome": "handled", "duration_ms": 8000})
+    assert client.get(f"/v1/demos/{d['demo_session_id']}/last-call").json()["status"] == "completed"
+
+
+def test_an_unknown_demo_is_not_confirmed_to_exist(client):
+    assert client.get("/v1/demos/does-not-exist/last-call").status_code == 404

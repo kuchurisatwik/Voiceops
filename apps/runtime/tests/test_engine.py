@@ -84,6 +84,21 @@ def say(engine, text, language=None):
     return asyncio.run(run())
 
 
+def is_reask(line: str, language: str = "en-IN") -> bool:
+    """Did it apologise and ask again, in any of its phrasings?"""
+    heads = [v.split("{question}", 1)[0].strip() for v in P.variants(language, "reask")]
+    return any(h and line.lstrip().startswith(h) for h in heads)
+
+
+def asks(line: str, key: str, language: str = "en-IN") -> bool:
+    """Does this line ask for ``key``, in any of the phrasings the receptionist uses?
+
+    Assertions name the thing being asked for, not one exact sentence: the receptionist varies its
+    wording on purpose, and a test pinned to one phrasing tests the wording rather than the logic.
+    """
+    return any(v in line for v in P.variants(language, key))
+
+
 class Conversation:
     """Records every agent line so tests can assert on questions asked."""
 
@@ -97,8 +112,10 @@ class Conversation:
         return out
 
     def times_asked(self, key, language="en-IN"):
-        q = P.phrase(language, key)
-        return sum(1 for line in self.lines if q in line)
+        # Any of the phrasings counts: the receptionist varies how it asks, and inspecting the
+        # options must not advance the rotation that decides what it says next.
+        options = P.variants(language, key)
+        return sum(1 for line in self.lines if any(q in line for q in options))
 
 
 # ---- intent rules ---------------------------------------------------------------------
@@ -126,11 +143,11 @@ def test_intent_rules(text, intent):
 def test_booking_asks_only_for_missing_slots_and_confirms_before_writing():
     tools = FakeTools()
     c = Conversation(make_engine(tools=tools))
-    assert "Which service" in c.caller("I want to book an appointment")
+    assert asks(c.caller("I want to book an appointment"), "ask_service")
     assert "What day" in c.caller("root canal")
     assert "What time" in c.caller("tomorrow")
     assert "your name" in c.caller("5 pm")
-    assert "phone number" in c.caller("my name is Ravi Kumar")
+    assert asks(c.caller("my name is Ravi Kumar"), "ask_phone_number")
     line = c.caller("98480 12345")
     # Availability was checked with a structured call, then the details are read back for confirmation.
     assert tools.calls[0][0] == "check_availability" and tools.calls[0][1]["slot"] == "5:00 PM"
@@ -185,19 +202,37 @@ def test_repeat_and_thanks_do_not_lose_the_pending_question():
     c = Conversation(make_engine())
     c.caller("book an appointment")
     again = c.caller("sorry, can you repeat that?")
-    assert "Which service" in again
+    assert asks(again, "ask_service")
     resumed = c.caller("thanks")
-    assert "Which service" in resumed
+    assert asks(resumed, "ask_service")
     assert c.times_asked("ask_service") == 3 or c.engine.state.awaiting == "service"
 
 
+# Until a business can really transfer a call (live_transfer), a hand-over is a callback request:
+# "please hold" followed by the call ending cut 13 of 144 replayed calls off with nothing recorded.
 def test_slot_unanswered_three_times_then_escalates():
     tools = FakeTools()
     c = Conversation(make_engine(tools=tools))
     c.caller("book an appointment")                   # asks the service
-    assert "didn't catch" in c.caller("umm")          # first miss -> "sorry, I didn't catch that"
-    assert "didn't catch" in c.caller("the thing")    # second miss -> asked once more
-    line = c.caller("err")                            # third miss -> hand over
+    assert is_reask(c.caller("umm"))                  # first miss -> apologise and ask again
+    assert is_reask(c.caller("the thing"))            # second miss -> asked once more
+    line = c.caller("err")                            # third miss -> the team will call back
+    assert line.startswith(P.phrase("en-IN", "handover_trouble"))
+    assert asks(line, "ask_customer_name") and not c.engine.state.transferred
+    assert not any(name == "transfer_to_human" for name, _ in tools.calls)
+    c.caller("I'm Ravi")
+    c.caller("98480 12345")
+    need = next(args for name, args in tools.calls if name == "take_message")["message"]
+    assert "could not get the service" in need and "book appointment" in need
+
+
+def test_slot_unanswered_three_times_transfers_when_the_business_can():
+    tools = FakeTools()
+    c = Conversation(make_engine(tools=tools, workflow=Workflow(services=list(SERVICES), live_transfer=True)))
+    c.caller("book an appointment")
+    c.caller("umm")
+    c.caller("the thing")
+    line = c.caller("err")
     assert "connect you" in line
     assert c.engine.state.transferred and c.engine.outcome() == "human_transfer"
     assert ("transfer_to_human", {"reason": "could not collect service"}) in tools.calls
@@ -210,17 +245,32 @@ def test_answering_a_different_slot_is_progress_not_a_miss():
     c.caller("book a root canal")                     # asks date
     c.caller("umm")                                   # miss 1 on date
     line = c.caller("at 4 pm")                        # time given instead: progress, plain re-ask
-    assert "didn't catch" not in line and P.phrase("en-IN", "ask_date") in line
+    assert "didn't catch" not in line and asks(line, "ask_date")
     line = c.caller("my name is Ravi Kumar")          # name given: still progress
-    assert "didn't catch" not in line and P.phrase("en-IN", "ask_date") in line
+    assert "didn't catch" not in line and asks(line, "ask_date")
     assert not c.engine.state.transferred
-    assert "phone number" in c.caller("tomorrow")    # date finally understood -> asks the phone number
+    assert asks(c.caller("tomorrow"), "ask_phone_number")  # date understood -> asks the phone number
     assert c.engine.state.slots["date"] == "2026-09-06"
 
 
-def test_tool_failure_retries_once_then_transfers():
+def test_tool_failure_retries_once_then_takes_a_callback():
     tools = FakeTools(fail={"book_appointment"})
     c = Conversation(make_engine(tools=tools))
+    c.caller("book a root canal tomorrow at 5 pm, I'm Ravi, 9848012345")
+    line = c.caller("yes")
+    assert sum(1 for n, _ in tools.calls if n == "book_appointment") == 2
+    # Name and number were given in this call, so the callback is taken at once, then confirmed -
+    # without first asking for the details it already has.
+    assert line.startswith(P.phrase("en-IN", "handover_failed_action_known"))
+    assert "give me your details" not in line
+    assert "Thank you, Ravi" in line and "98480 12345" in line
+    message = next(args for name, args in tools.calls if name == "take_message")["message"]
+    assert "root canal" in message and "completed automatically" in message
+
+
+def test_tool_failure_retries_once_then_transfers_when_the_business_can():
+    tools = FakeTools(fail={"book_appointment"})
+    c = Conversation(make_engine(tools=tools, workflow=Workflow(services=list(SERVICES), live_transfer=True)))
     c.caller("book a root canal tomorrow at 5 pm, I'm Ravi, 9848012345")
     line = c.caller("yes")
     assert "couldn't complete" in line and "connect you" in line
@@ -232,12 +282,20 @@ def test_slow_tool_is_acknowledged_before_the_result():
     tools = FakeTools(slow_ms=150)
     c = Conversation(make_engine(tools=tools))
     c.caller("root canal tomorrow 5 pm, I'm Ravi, 9848012345")
-    assert c.lines[-1].startswith(P.phrase("en-IN", "checking"))
+    assert any(c.lines[-1].startswith(v) for v in P.variants("en-IN", "checking"))
 
 
-def test_human_request_transfers_immediately():
+def test_human_request_is_honestly_a_callback():
     tools = FakeTools()
     c = Conversation(make_engine(tools=tools))
+    line = c.caller("I want to talk to a real person")
+    assert line.startswith(P.phrase("en-IN", "handover_person")) and asks(line, "ask_customer_name")
+    assert not c.engine.decision.end_call and c.engine.decision.kind == "say"
+
+
+def test_human_request_transfers_immediately_when_the_business_can():
+    tools = FakeTools()
+    c = Conversation(make_engine(tools=tools, workflow=Workflow(services=list(SERVICES), live_transfer=True)))
     line = c.caller("I want to talk to a real person")
     assert "connect you" in line and c.engine.decision.kind == "transfer" and c.engine.decision.end_call
 
@@ -252,7 +310,7 @@ def test_cancel_finds_the_booking_by_phone_and_confirms_before_cancelling():
     tools = FakeTools()
     tools.bookings["bkg_777"] = dict(BOOKING)
     c = Conversation(make_engine(tools=tools))
-    assert "phone number" in c.caller("I want to cancel my appointment")
+    assert asks(c.caller("I want to cancel my appointment"), "ask_phone_number")
     line = c.caller("98480 12345")
     assert line == "I found your root canal on Tuesday 8 September at 4 PM. Shall I cancel it?"
     assert ("find_appointment", {"phone": "9848012345"}) in tools.calls
@@ -276,9 +334,9 @@ def test_cancel_with_no_upcoming_booking_offers_message_or_person():
     c = Conversation(make_engine(tools=tools))
     c.caller("cancel my appointment")
     line = c.caller("90000 00000")
-    assert line == P.phrase("en-IN", "no_upcoming")
+    assert line == P.phrase("en-IN", "no_upcoming_msg")  # a message offer; no live transfer
     assert not c.engine.state.active
-    assert c.caller("connect me to someone") == P.phrase("en-IN", "transfer")
+    assert c.caller("connect me to someone").startswith(P.phrase("en-IN", "handover_person"))
 
 
 def test_reschedule_finds_the_booking_checks_the_new_slot_and_moves_it():
@@ -314,7 +372,7 @@ def test_static_facts_answer_without_a_model_and_resume_the_booking():
     c = Conversation(make_engine(facts={"hours": "We are open 9 AM to 8 PM, Monday to Saturday."}))
     c.caller("book a root canal")
     line = c.caller("what time do you open?")
-    assert line.startswith("We are open") and "What day" in line
+    assert line.startswith("We are open") and asks(line, "ask_date")
     assert c.engine.decision.strategy == "deterministic"
 
 
@@ -330,9 +388,13 @@ def test_knowledge_question_plans_a_bounded_model_answer():
 
 
 def test_faq_sentence_in_the_knowledge_base_is_read_out_without_the_model():
+    faq = ("Q: Do you accept insurance? A: Yes, we accept Star Health and cashless claims for most plans. "
+           "Consultation costs 400 rupees.")
+    hours = "We are open Monday to Saturday, 10 AM to 7 PM."
+
     async def search(q):
-        return ["Q: Do you accept insurance? A: Yes, we accept Star Health and cashless claims for most plans. "
-                "Consultation costs 400 rupees.", "We are open Monday to Saturday, 10 AM to 7 PM."]
+        # Ranked by the question, as retrieval does: only the top passage is ever read aloud.
+        return [hours, faq] if "open" in q.lower() else [faq, hours]
 
     e = make_engine(search=search)
     assert say(e, "do you accept insurance?") == "Yes, we accept Star Health and cashless claims for most plans."
@@ -348,7 +410,7 @@ def test_faq_answer_resumes_the_pending_question_and_stays_english_only():
     c = Conversation(make_engine(search=search))
     c.caller("book a root canal tomorrow")
     line = c.caller("is there parking?")
-    assert line.startswith("There is free parking") and P.phrase("en-IN", "ask_time") in line
+    assert line.startswith("There is free parking") and asks(line, "ask_time")
     # A Hindi caller gets the model's translation, never an English sentence read out.
     e = make_engine(language="hi-IN", search=search)
     assert say(e, "parking hai kya?") == "" and e.decision.kind == "llm"
@@ -364,7 +426,7 @@ def test_question_with_nothing_known_deflects_instead_of_guessing():
 
     for search in (None, empty, boom):
         e = make_engine(search=search)
-        assert say(e, "do you have parking?") == P.phrase("en-IN", "no_info")
+        assert say(e, "do you have parking?") == P.phrase("en-IN", "no_info_msg")
         assert e.decision.kind == "say" and e.decision.strategy == "knowledge" and e.state.llm_turns == 0
 
 
@@ -386,13 +448,32 @@ def test_general_questions_go_to_the_model_with_the_profile_when_retrieval_finds
         assert e.decision.kind == "llm" and e.decision.strategy == "profile" and e.decision.llm_task == "faq_answer"
 
 
-def test_english_services_question_is_read_from_the_passage():
+def test_the_services_question_is_answered_from_the_catalogue_not_by_searching():
+    """Changed 2026-09-23. It used to read whichever passage retrieval returned, and on a real call
+    that was the tenant's own sentence about what a receptionist can tell you - read out three
+    times. The catalogue is configuration we already hold; searching for it was the bug."""
+    searched = []
+
     async def search(q):
-        assert "services offered" in q  # topic words are added to the retrieval query
+        searched.append(q)
+        return ["Satwik Dental Clinic is on Kondapur Main Road. We provide general dentistry."]
+
+    e = make_engine(search=search)
+    line = say(e, "What services do you provide?")
+    assert e.decision.kind == "say" and e.decision.strategy == "deterministic"
+    assert not searched, "the catalogue is configuration; it must not be retrieved"
+    for service in e.wf.services:
+        assert service.lower() in line.lower()
+
+
+def test_a_tenant_without_a_catalogue_still_reads_the_passage():
+    """Retrieval remains the answer when there is nothing structured to answer from."""
+    async def search(q):
+        assert "services offered" in q  # topic words are still added to the retrieval query
         return ["Satwik Dental Clinic is on Kondapur Main Road. We provide general dentistry, dental cleanings, "
                 "root canals, dental implants, tooth extraction, braces, crowns and bridges."]
 
-    e = make_engine(search=search)
+    e = make_engine(search=search, workflow=Workflow(services=[], facts={}))
     line = say(e, "What services do you provide?")
     assert line.startswith("We provide general dentistry") and e.decision.kind == "say"
 
@@ -405,17 +486,17 @@ def test_bare_service_mention_offers_a_booking_and_keeps_the_service():
     line = c.caller("I need a root canal.")
     assert line == P.phrase("en-IN", "offer_booking", service="root canal")
     assert c.engine.state.awaiting == "offer_booking" and not c.engine.state.active
-    assert P.phrase("en-IN", "ask_date") in c.caller("yes please")        # service kept, date asked next
+    assert asks(c.caller("yes please"), "ask_date")        # service kept, date asked next
     assert c.engine.state.slots["service"] == "root canal"
     # A date instead of a yes also starts the booking with the service kept.
     c2 = Conversation(make_engine(tools=FakeTools()))
     c2.caller("root canal")
-    assert P.phrase("en-IN", "ask_time") in c2.caller("Friday")
+    assert asks(c2.caller("Friday"), "ask_time")
     assert c2.engine.state.slots["service"] == "root canal" and c2.engine.state.slots["date"] == "2026-09-11"
     # "No" closes the offer politely.
     c3 = Conversation(make_engine(tools=FakeTools()))
     c3.caller("teeth cleaning")
-    assert c3.caller("no") == P.phrase("en-IN", "anything_else")
+    assert c3.caller("no") in P.variants("en-IN", "anything_else")
 
 
 def test_service_named_as_part_of_a_question_stays_a_question():
@@ -447,7 +528,7 @@ def test_a_bare_okay_is_listening_not_a_question():
 def test_partial_phone_number_is_asked_for_in_full_not_sent_to_the_model():
     c = Conversation(make_engine())
     c.caller("book a root canal tomorrow at 5 pm, I'm Ravi")
-    assert "phone number" in c.lines[-1]
+    assert asks(c.lines[-1], "ask_phone_number")
     line = c.caller("eight two four double seven two")      # 7 digits
     assert line == P.phrase("en-IN", "phone_incomplete") and c.engine.decision.kind == "say"
     line = c.caller("eight two four double seven two one four zero four")
@@ -478,7 +559,7 @@ def test_a_fragment_that_talked_over_the_question_is_not_a_miss():
 
     first, second = asyncio.run(run())
     assert "What day" in first
-    assert second == P.phrase("en-IN", "ask_date")          # plain re-ask, no apology
+    assert P.undecorate(second) in P.variants("en-IN", "ask_date")   # plain re-ask, no apology
     assert e.state.asked["date"] == 1                       # the fragment did not count
 
 
@@ -513,10 +594,12 @@ def test_deflection_resumes_the_pending_question_mid_booking():
     c = Conversation(make_engine(search=None))
     c.caller("book a root canal for tomorrow")
     line = c.caller("is there parking?")
-    assert line.startswith(P.phrase("en-IN", "no_info"))
-    assert P.phrase("en-IN", "ask_time") in line
-    # The offers in the deflection are understood: "connect me" hands over.
-    assert c.caller("connect me to someone from the team") == P.phrase("en-IN", "transfer")
+    assert line.startswith(P.phrase("en-IN", "no_info_msg"))
+    assert asks(line, "ask_time")
+    # The offers in the deflection are understood: "connect me" hands over - as a callback, with
+    # the booking in progress passed to the team.
+    assert c.caller("connect me to someone from the team").startswith(P.phrase("en-IN", "handover_person"))
+    assert "root canal" in c.engine.state.slots["need"]
 
 
 def test_nothing_is_said_after_the_goodbye():
@@ -531,7 +614,7 @@ def test_unknown_small_talk_goes_to_the_model_with_state():
     say(e, "book a root canal")
     assert say(e, "my dog is not well today") == ""
     assert e.decision.kind == "llm" and e.decision.llm_task == "chat"
-    assert e.decision.resume_question == P.phrase("en-IN", "ask_date")
+    assert e.decision.resume_question in P.variants("en-IN", "ask_date")
     assert "goal=book_appointment" in e.state.summary("en-IN")
 
 
@@ -539,11 +622,11 @@ def test_unknown_small_talk_goes_to_the_model_with_state():
 def test_hindi_booking_uses_hindi_phrases():
     tools = FakeTools()
     c = Conversation(make_engine(language="hi-IN", tools=tools))
-    assert P.phrase("hi-IN", "ask_service") in c.caller("मुझे अपॉइंटमेंट बुक करना है")
-    assert P.phrase("hi-IN", "ask_date") in c.caller("root canal")
-    assert P.phrase("hi-IN", "ask_time") in c.caller("kal")
-    assert P.phrase("hi-IN", "ask_customer_name") in c.caller("shaam 5 baje")
-    assert P.phrase("hi-IN", "ask_phone_number") in c.caller("mera naam Ravi hai")
+    assert asks(c.caller("मुझे अपॉइंटमेंट बुक करना है"), "ask_service", "hi-IN")
+    assert asks(c.caller("root canal"), "ask_date", "hi-IN")
+    assert asks(c.caller("kal"), "ask_time", "hi-IN")
+    assert asks(c.caller("shaam 5 baje"), "ask_customer_name", "hi-IN")
+    assert asks(c.caller("mera naam Ravi hai"), "ask_phone_number", "hi-IN")
     line = c.caller("98480 12345")
     assert "कन्फ़र्म" in line
     assert "कन्फ़र्म है" in c.caller("haan")
@@ -552,10 +635,10 @@ def test_hindi_booking_uses_hindi_phrases():
 def test_telugu_booking_with_code_switching():
     tools = FakeTools()
     c = Conversation(make_engine(language="te-IN", tools=tools))
-    assert P.phrase("te-IN", "ask_service") in c.caller("నాకు అపాయింట్‌మెంట్ కావాలి")
-    assert P.phrase("te-IN", "ask_date") in c.caller("root canal")
-    assert P.phrase("te-IN", "ask_time") in c.caller("repu")
-    assert P.phrase("te-IN", "ask_customer_name") in c.caller("sayantram 5 ki")
+    assert asks(c.caller("నాకు అపాయింట్‌మెంట్ కావాలి"), "ask_service", "te-IN")
+    assert asks(c.caller("root canal"), "ask_date", "te-IN")
+    assert asks(c.caller("repu"), "ask_time", "te-IN")
+    assert asks(c.caller("sayantram 5 ki"), "ask_customer_name", "te-IN")
     c.caller("naa peru Lakshmi")
     line = c.caller("9848012345")
     assert "కన్ఫర్మ్" in line
@@ -566,7 +649,7 @@ def test_caller_switching_language_switches_the_phrases():
     c = Conversation(make_engine(language="en-IN"))
     c.caller("book an appointment")
     line = c.caller("root canal", language="hi")
-    assert P.phrase("hi-IN", "ask_date") in line
+    assert asks(line, "ask_date", "hi-IN")
 
 
 # ---- workflow config -------------------------------------------------------------------

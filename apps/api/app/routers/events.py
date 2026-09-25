@@ -24,6 +24,7 @@ from app.agent_config import (
     parse_version_config,
     resolve_live_version,
 )
+from app.agent_context import derived_workflow_context, with_derived_context
 from app.config import get_settings
 from app.db import get_db, set_tenant_context
 from app.knowledge.retrieve import is_knowledge_query, retrieve
@@ -155,7 +156,7 @@ async def internal_knowledge_search(
     hits = await asyncio.to_thread(
         retrieve,
         db, organization_id=payload.organization_id, knowledge_base_id=payload.knowledge_base_id,
-        query=payload.query, top_k=payload.top_k, use_cache=True,
+        query=payload.query, top_k=payload.top_k, use_cache=True, whole_rules=True,
     )
     return {"chunks": [{"content": h.content, "score": round(h.score, 4)} for h in hits]}
 
@@ -270,10 +271,19 @@ async def internal_agent_runtime_config(
 
     config = parse_version_config(resolve_live_version(db, agent))
     org = db.get(Organization, agent.organization_id)
+    business_name = (org.name if org is not None else "") or ""
+    # An agent built in the console never had a service catalogue or a business profile derived for
+    # it - only agents built from the demo form did - so the same question behaved differently
+    # depending on how the agent was made. Derive here, where every agent passes, and let anything
+    # stored explicitly win.
+    workflow = with_derived_context(
+        config["workflow"],
+        derived_workflow_context(db, agent.organization_id, config["knowledge_base_id"], business_name),
+    )
     return {
         "agent_id": agent.id,
         # The business the receptionist speaks for: the opening line and the model's profile use it.
-        "business_name": (org.name if org is not None else "") or "",
+        "business_name": business_name,
         "prompt": config["prompt"],
         "voice_settings": config["voice_settings"],
         "model_settings": config["model_settings"],
@@ -281,5 +291,5 @@ async def internal_agent_runtime_config(
             db, payload.organization_id, config["tool_names"]
         ),
         "knowledge_base_id": config["knowledge_base_id"],
-        "workflow": config["workflow"],
+        "workflow": workflow,
     }

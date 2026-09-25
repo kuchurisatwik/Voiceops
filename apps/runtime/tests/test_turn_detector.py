@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import datetime
 
+import pytest
+
 from voiceops_runtime.turn_detector import RuleTurnDetector
 
 TODAY = datetime.date(2026, 9, 5)
@@ -60,3 +62,26 @@ def test_protocol_methods_read_the_last_user_message():
     assert asyncio.run(d.predict_end_of_turn(Ctx())) == 0.0
     assert asyncio.run(d.unlikely_threshold("en-IN")) == 0.5
     assert asyncio.run(d.supports_language("te-IN")) is True
+
+
+@pytest.mark.parametrize("text", [
+    "దెన్", "లేకపోతే లైక్", "యా నేను ఇన్సూరెన్స్ సర్వీసెస్ గురించి చూద్దాం అనుకుంటున్నానండి లైక్.",
+    "యా ఐ వాంట్ లైక్ అ", "మీరు", "కాంటాక్ట్ అయితే ఇప్పుడు నేను", "मुझे लाइक",
+])
+def test_english_fillers_in_indic_script_and_open_pronouns_wait_for_more(text):
+    """From the 2026-09-25 insurance call: each of these was committed as a turn of its own."""
+    assert RuleTurnDetector(awaiting=lambda: None).probability(text) == 0.0
+
+
+@pytest.mark.parametrize("text", [
+    "ఎవరు మీరు?", "థర్స్డే కావాలి నాకు", "యు కెన్ టేక్ మై నెంబర్. టు కాల్ మీ", "లేదండి.", "నో అండి.", "చేయండి.",
+    "గోల్డ్ గురించి చెప్పండి.",
+])
+def test_complete_telugu_turns_still_commit_fast(text):
+    assert RuleTurnDetector(awaiting=lambda: None).probability(text) == 1.0
+
+
+def test_short_words_that_are_not_fillers_are_unchanged():
+    detector = RuleTurnDetector(awaiting=lambda: None)
+    assert detector.probability("బాయ్") == 0.7 and detector.probability("హలో హలో") == 0.7
+    assert RuleTurnDetector(awaiting=lambda: "customer_name").probability("సాత్విక్") == 1.0

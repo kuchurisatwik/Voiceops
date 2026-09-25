@@ -114,14 +114,18 @@ def test_the_console_lists_what_came_in_and_can_close_it(client, account):
     _record(client, "someone-else", call_id="call-3", kind="order")
 
     rows = client.get("/v1/requests", headers=headers).json()
-    assert [r["kind"] for r in rows] == ["ticket", "order"]          # newest first, other tenants unseen
-    assert rows[1]["reference"] == order["reference"]
-    assert rows[1]["details"]["items"] == ORDER["items"]
+    # Both requests land inside one timestamp tick, and the listing then tie-breaks on a random
+    # uuid - so asserting a position here tests the uuid, not the endpoint. What the endpoint
+    # actually promises is: this tenant's two requests and nobody else's.
+    assert {r["kind"] for r in rows} == {"ticket", "order"} and len(rows) == 2
+    mine = next(r for r in rows if r["reference"] == order["reference"])
+    assert mine["kind"] == "order" and mine["details"]["items"] == ORDER["items"]
 
     assert [r["kind"] for r in client.get("/v1/requests?kind=order", headers=headers).json()] == ["order"]
     assert len(client.get("/v1/requests?call_id=call-2", headers=headers).json()) == 1
 
-    done = client.patch(f"/v1/requests/{rows[0]['id']}", json={"status": "done"}, headers=headers)
+    ticket = next(r for r in rows if r["kind"] == "ticket")
+    done = client.patch(f"/v1/requests/{ticket['id']}", json={"status": "done"}, headers=headers)
     assert done.status_code == 200 and done.json()["status"] == "done"
     assert [r["reference"] for r in client.get("/v1/requests?status=new", headers=headers).json()] == \
         [order["reference"]]

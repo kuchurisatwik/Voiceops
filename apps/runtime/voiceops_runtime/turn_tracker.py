@@ -59,6 +59,10 @@ class TurnTracker:
         # A transcript that lands before the silence detector fires belongs to the turn about
         # to be opened by the next caller_stopped.
         self._pending_transcript: tuple[float, str | None] | None = None
+        # Replies already summarised: their late metrics must not land in a later turn. A late
+        # synthesis metric of the previous reply, landing in a turn opened by a one-word overlap,
+        # produced every negative time-to-first-audio in the database (12 of 305).
+        self._closed_speech: set[str] = set()
 
     def _now(self, wall: float | None) -> float:
         return self._clock() if wall is None else wall
@@ -77,6 +81,8 @@ class TurnTracker:
             return None
         if self._cur is not None:
             finished = self._summarize(self._cur)
+            if self._cur.get("speech_id"):
+                self._closed_speech.add(self._cur["speech_id"])
         self.turn += 1
         self._cur = {"turn": self.turn, "caller_started_wall": self._caller_start,
                      "caller_stopped_wall": now, "tools": [], "metrics": {}}
@@ -97,7 +103,9 @@ class TurnTracker:
     def _attach_transcript(self, wall: float, text: str | None) -> None:
         self._cur["transcript_wall"] = wall
         if text:
-            self._cur["caller_said"] = str(text)[:160]
+            # A sentence said with pauses arrives as several finals; the turn is all of them.
+            said = f"{self._cur.get('caller_said') or ''} {text}".strip()
+            self._cur["caller_said"] = said[-160:]
 
     # ---- pipeline metrics ------------------------------------------------------
     def metric(self, summary: dict | None) -> None:
@@ -105,6 +113,17 @@ class TurnTracker:
         if not summary or self._cur is None:
             return
         kind = summary.get("kind")
+        speech = summary.get("speech_id")
+        if kind in ("llm", "tts") and speech and (speech in self._closed_speech
+                                                   or speech != self._cur.get("speech_id", speech)):
+            return                      # another reply's metric: a finished turn's, or an abandoned one's
+        if kind == "eou" and speech and speech != self._cur.get("speech_id"):
+            # The caller's latest commit is the reply that will play: metrics of the replies to
+            # earlier fragments (abandoned unheard) are not this turn's.
+            self._cur["speech_id"] = speech
+            self._cur["metrics"].pop("llm", None)
+            self._cur["metrics"].pop("tts", None)
+            self._cur.pop("agent_audio_wall", None)
         if kind == "tool":
             self._cur["tools"].append({"name": summary.get("tool"), "ms": summary.get("duration_ms"),
                                        "error": bool(summary.get("error"))})
@@ -124,6 +143,20 @@ class TurnTracker:
     def agent_speaking(self, wall: float | None = None) -> None:
         if self._cur is not None and self._cur.get("agent_spoke_wall") is None:
             self._cur["agent_spoke_wall"] = self._now(wall)
+
+    def agent_first_audio(self, wall: float | None, speech_id: str | None = None) -> None:
+        """The instant real audio existed for this turn - what the caller actually waited for.
+
+        The session's "speaking" state fires when the speech task is created, which is before the
+        synthesiser has produced anything; on a slow first byte that is a full second early. Timing
+        the reply from it understates every turn and points optimisation at the wrong stage.
+        """
+        if wall is None or self._cur is None:
+            return
+        if speech_id and (speech_id in self._closed_speech or speech_id != self._cur.get("speech_id", speech_id)):
+            return
+        if self._cur.get("agent_audio_wall") is None:
+            self._cur["agent_audio_wall"] = wall
 
     def agent_done(self, wall: float | None = None) -> None:
         if self._cur is not None and self._cur.get("agent_spoke_wall") is not None \
@@ -149,7 +182,15 @@ class TurnTracker:
             "caller_said": cur.get("caller_said"),
             "caller_stopped_wall": stop,
             "agent_spoke_wall": cur.get("agent_spoke_wall"),
-            "ttfa_ms": _ms(stop, cur.get("agent_spoke_wall")),
+            # Measured to real audio when the synthesiser told us when it produced it, and only
+            # otherwise to the speech-task start, which is optimistic by exactly the TTS first byte.
+            "ttfa_ms": _ms(stop, cur.get("agent_audio_wall") or cur.get("agent_spoke_wall")),
+            "ttfa_measured_to": "audio" if cur.get("agent_audio_wall") else "speech_start",
+            # How long the reply existed as a task with nothing to play: the caller hears silence.
+            # Clamped: the two clocks are close enough that rounding can put audio a few
+            # milliseconds "before" the task that produced it, and a negative wait reads as a bug.
+            "synthesis_wait_ms": None if cur.get("agent_audio_wall") is None
+            else max(0, _ms(cur.get("agent_spoke_wall"), cur.get("agent_audio_wall")) or 0),
             # 0 when the transcript was already final before the silence detector fired.
             "transcript_delay_ms": None if cur.get("transcript_wall") is None
             else max(0, _ms(stop, cur.get("transcript_wall"))),

@@ -113,23 +113,27 @@ def _seed_clinic_kb(db, *, org: str, name: str = "Clinic FAQ") -> KnowledgeBase:
 # ---------------------------------------------------------------------------
 # Matched-provider equivalence — the exact chunk set the fix must reproduce.
 # Captured from the UNFIXED code (mock ingest + mock retrieval, 96 dims).
+#
+# Rescored 2026-09-24, when each passage began to be embedded with its document title
+# (ingest.embedding_text): "Services" in the vector of the services passage is the point. The
+# ORDER for every query is unchanged from the original capture; the scores moved by at most 0.027.
 # ---------------------------------------------------------------------------
 
 _MATCHED_BASELINE: dict[str, list[tuple[str, float]]] = {
     "What is the clinic name?": [
-        (_ABOUT, 0.641427),
-        (_PRICING, 0.151186),
-        (_SERVICES, 0.133631),
+        (_ABOUT, 0.635107),
+        (_PRICING, 0.142857),
+        (_SERVICES, 0.124274),
     ],
     "What dental services do you offer?": [
-        (_SERVICES, 0.577350),
-        (_ABOUT, 0.230940),
-        (_PRICING, 0.163299),
+        (_SERVICES, 0.604040),
+        (_ABOUT, 0.228665),
+        (_PRICING, 0.154303),
     ],
     "How much is a root canal?": [
-        (_PRICING, 0.408248),
-        (_SERVICES, 0.360844),
-        (_ABOUT, 0.173205),
+        (_PRICING, 0.385758),
+        (_SERVICES, 0.335578),
+        (_ABOUT, 0.171499),
     ],
 }
 

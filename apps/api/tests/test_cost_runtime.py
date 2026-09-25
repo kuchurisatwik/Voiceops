@@ -30,17 +30,26 @@ def test_tts_cost_per_10k_chars():
 
 
 def test_llm_token_costs():
-    calc = ProviderCostCalculator()  # current Sarvam chat: 4 in, 16 out per 1M
-    assert _close(calc.llm_input_cost(1_000_000), 4.0)
-    assert _close(calc.llm_output_cost(1_000_000), 16.0)
-    assert _close(calc.llm_input_cost(3_200), 0.0128, tol=1e-4)
+    # Sarvam 105B published rates, verified 2026-09-13: 29.28 in / 73.2 out per 1M tokens.
+    calc = ProviderCostCalculator()
+    assert _close(calc.llm_input_cost(1_000_000), 29.28)
+    assert _close(calc.llm_output_cost(1_000_000), 73.2)
+    assert _close(calc.llm_input_cost(3_200), 0.0937, tol=1e-4)
 
 
 def test_telephony_infra_tool_costs():
     calc = ProviderCostCalculator()
     assert _close(calc.telephony_cost(3), 3.0)   # 1.0 INR/min default
     assert _close(calc.infra_cost(3), 2.55)      # 0.85 INR/min default (LiveKit Cloud agent minute + compute)
-    assert _close(calc.tool_cost(1), 0.2)
+    # The built-in tools write to our own database, so they cost nothing per invocation by default;
+    # a tenant whose tool calls a metered API sets its own rate.
+    assert calc.tool_cost(1) == 0.0
+    assert _close(calc.tool_cost(5, ), 0.0)
+
+
+def test_a_tenant_paying_for_a_metered_tool_can_price_it():
+    calc = ProviderCostCalculator(DEFAULT_PRICING.with_overrides(tool_inr_per_invocation=1.5))
+    assert _close(calc.tool_cost(4), 6.0)
 
 
 def test_zero_usage_is_zero_cost():
@@ -130,11 +139,13 @@ def test_worked_three_minute_hindi_call_matches_docs():
     assert _close(state.telephony_cost, 1.5)
     assert _close(state.stt_cost, 1.5)
     assert _close(state.tts_cost, 4.5)
-    assert _close(state.tool_cost, 0.2)
+    assert state.tool_cost == 0.0          # built-in tools are our own database
     assert _close(state.infra_allocation, 0.5)
-    # With current LLM rates (4 in / 16 out per 1M) the LLM cost is tiny, so the
-    # total is ~ INR 8.22 over 3 minutes ≈ 2.74/min — inside the ADR-0003 band.
-    assert _close(state.total_estimated_cost, 8.22, tol=1e-2)
+    # At the verified Sarvam 105B rates the model is 3200 * 29.28/1M + 240 * 73.2/1M = 0.111 INR,
+    # so the call is 1.5 + 1.5 + 4.5 + 0.5 + 0.111 = 8.111 INR over 3 minutes, 2.70/min - still
+    # inside the ADR-0003 band, and now with a model cost that is not a placeholder.
+    assert _close(state.llm_input_cost + state.llm_output_cost, 0.1112, tol=1e-3)
+    assert _close(state.total_estimated_cost, 8.111, tol=1e-2)
     assert state.cost_per_minute(3) < 4.0  # within target band
 
 

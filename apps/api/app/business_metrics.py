@@ -26,8 +26,10 @@ IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 # clinic owner asks about first (bookings and answered questions).
 _APPOINTMENT_GOAL = re.compile(r"appointment|booking|\bbook", re.I)
 _QUESTION_GOAL = re.compile(r"faq|question|enquir|inquir|information", re.I)
-# Tools whose successful run means "a caller is waiting for someone to call back".
+# Tools whose successful run means "a caller is waiting for someone to call back". A lead kept in
+# VoiceOps is one too: its success line promises "someone from the team will call you".
 _CALLBACK_TOOLS = ("take_message", "request_callback", "callback", "leave_message")
+_LEAD_TOOLS = ("create_lead",)
 
 COST_TARGET_INR = 4.0     # preferred per-minute target (ADR-0003)
 COST_HARD_LIMIT_INR = 5.0  # never exceed on the fleet average
@@ -38,6 +40,9 @@ HEALTH_ATTENTION = 70      # agents below this health score need attention
 OUTCOME_COMPLETED = "Completed"
 OUTCOME_TRANSFER = "Human Transfer"
 OUTCOME_PARTIAL = "Partial"
+# The caller asked for a call back (or accepted one, or was promised one) and none was saved: a
+# customer about to be lost, not a "partly handled" call.
+OUTCOME_CALLBACK_MISSED = "Callback not saved"
 OUTCOME_FAILED = "Failed"
 OUTCOME_ABANDONED = "Abandoned"
 OUTCOME_OTHER = "In Progress"
@@ -57,6 +62,8 @@ def classify_outcome(call: Call) -> str:
         return OUTCOME_FAILED
     if status == "abandoned" or "abandon" in outcome:
         return OUTCOME_ABANDONED
+    if "callback_not_taken" in outcome:
+        return OUTCOME_CALLBACK_MISSED
     if "partial" in outcome:
         return OUTCOME_PARTIAL
     if status == "completed":
@@ -152,9 +159,13 @@ def spend_breakdown(db: Session, organization_id: str, calls: list[Call], usage_
         totals["infra_minutes"] += acc.infra_minutes
         totals["tool_invocations"] += acc.tool_invocations
     calc = ProviderCostCalculator(load_pricing(db, organization_id))
+    # Reported per service, not as one "speech" bucket: transcription and synthesis are bought
+    # separately, priced in different units, and move independently - a chart that merges them
+    # cannot answer which one to attack.
     comp = {
         "telephony": calc.telephony_cost(totals["telephony_minutes"]),
-        "speech": calc.stt_cost(totals["stt_seconds"]) + calc.tts_cost(totals["tts_characters"]),
+        "stt": calc.stt_cost(totals["stt_seconds"]),
+        "tts": calc.tts_cost(totals["tts_characters"]),
         "model": calc.llm_input_cost(totals["llm_input_tokens"]) + calc.llm_output_cost(totals["llm_output_tokens"]),
         "tools": calc.tool_cost(totals["tool_invocations"]),
         "platform": calc.infra_cost(totals["infra_minutes"]),
@@ -248,7 +259,8 @@ def _timeseries(calls: list[Call], goal_ids: set[str], start: datetime, end: dat
             "successful": sum(1 for c in inb if classify_outcome(c) == OUTCOME_COMPLETED),
             "goal_completed": sum(1 for c in inb if c.id in goal_ids),
             "transfers": sum(1 for c in inb if classify_outcome(c) == OUTCOME_TRANSFER),
-            "failed": sum(1 for c in inb if classify_outcome(c) in (OUTCOME_FAILED, OUTCOME_ABANDONED)),
+            "failed": sum(1 for c in inb if classify_outcome(c) in (OUTCOME_FAILED, OUTCOME_ABANDONED,
+                                                                        OUTCOME_CALLBACK_MISSED)),
         })
     return out
 
@@ -408,39 +420,78 @@ def _business_summary(db: Session, org: str, calls: list[Call], goals: list[dict
         elif _QUESTION_GOAL.search(name):
             q_total += g["total"]
             q_done += g["completed"]
-    callbacks = 0
-    ids = {c.id for c in calls}
-    if ids:
-        from app.models import ToolDefinition, ToolExecution
-        callbacks = (
-            db.query(ToolExecution)
-            .join(ToolDefinition, ToolDefinition.id == ToolExecution.tool_id)
-            .filter(ToolExecution.organization_id == org, ToolExecution.call_id.in_(ids),
-                    ToolExecution.status == "succeeded", ToolDefinition.name.in_(_CALLBACK_TOOLS))
-            .count()
-        )
     return {
         "appointments_booked": appt_done,
         "appointments_requested": appt_total,
         "questions_answered": q_done,
         "questions_asked": q_total,
-        "callbacks_requested": callbacks,
+        "callbacks_requested": _callbacks_waiting(db, org, {c.id for c in calls}),
+        "callbacks_missed": outcomes.get(OUTCOME_CALLBACK_MISSED, 0),
         "failed_calls": outcomes.get(OUTCOME_FAILED, 0),
         "abandoned_calls": outcomes.get(OUTCOME_ABANDONED, 0),
         "transfers": outcomes.get(OUTCOME_TRANSFER, 0),
     }
 
 
+def _callbacks_waiting(db: Session, org: str, call_ids: set[str]) -> int:
+    """Callers from these calls still waiting for a call back.
+
+    A callback kept on the Requests page waits until the owner marks it done; one sent to the
+    business's own system (a webhook) is outside what the console can track, so it counts as taken.
+    Counting tool runs alone never went down: a caller called back an hour ago still showed.
+    """
+    if not call_ids:
+        return 0
+    from app.models import CustomerRequest, ToolDefinition, ToolExecution
+    runs = (
+        db.query(ToolExecution.output_json, ToolDefinition.kind, ToolDefinition.name)
+        .join(ToolDefinition, ToolDefinition.id == ToolExecution.tool_id)
+        .filter(ToolExecution.organization_id == org, ToolExecution.call_id.in_(call_ids),
+                ToolExecution.status == "succeeded",
+                ToolDefinition.name.in_(_CALLBACK_TOOLS + _LEAD_TOOLS))
+        .all()
+    )
+    # A lead sent to the business's own CRM is the CRM's to follow up, not a waiting callback here.
+    elsewhere = sum(1 for _, kind, name in runs if kind != "record" and name not in _LEAD_TOOLS)
+    references = {_reference(output) for output, kind, _ in runs if kind == "record"} - {None}
+    if not references:
+        return elsewhere
+    still_open = (
+        db.query(CustomerRequest)
+        .filter(CustomerRequest.organization_id == org, CustomerRequest.reference.in_(references),
+                CustomerRequest.status != "done")
+        .count()
+    )
+    return elsewhere + still_open
+
+
+def _reference(output_json: str | None) -> str | None:
+    try:
+        ref = json.loads(output_json or "{}").get("reference")
+    except (ValueError, AttributeError):
+        return None
+    return ref if isinstance(ref, str) and ref else None
+
+
+def _connected_tools(db: Session, org: str) -> int:
+    """Tools the owner connected. A built-in the platform created on first use does not count; the
+    same name pointed at the business's own system (or configured differently) does."""
+    from app.models import ToolDefinition
+    from app.tools.gateway import is_builtin_definition
+    rows = db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).all()
+    return sum(1 for t in rows if not is_builtin_definition(t))
+
+
 def _setup_state(db: Session, org: str, agents: dict[str, Agent], all_calls: list[Call]) -> dict:
     """Workspace-level readiness, so the Overview can guide a first-time owner."""
-    from app.models import KnowledgeBase, PhoneNumber, ToolDefinition
+    from app.models import KnowledgeBase, PhoneNumber
     return {
         "agents": len(agents),
         "active_agents": sum(1 for a in agents.values() if (a.status or "").lower() == "active"),
         "has_knowledge": db.query(KnowledgeBase).filter(KnowledgeBase.organization_id == org).count() > 0,
         "has_phone": db.query(PhoneNumber).filter(
             PhoneNumber.organization_id == org, PhoneNumber.agent_id.isnot(None)).count() > 0,
-        "has_tools": db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).count() > 0,
+        "has_tools": _connected_tools(db, org) > 0,
         "has_calls": len(all_calls) > 0,
     }
 
@@ -590,9 +641,9 @@ def _agent_phone(db: Session, org: str, agent_id: str) -> str | None:
 
 
 def _readiness(db: Session, org: str, agent: Agent, calls: list[Call], goals_count: int) -> dict:
-    from app.models import KnowledgeBase, PhoneNumber, ToolDefinition
+    from app.models import KnowledgeBase, PhoneNumber
     has_kb = db.query(KnowledgeBase).filter(KnowledgeBase.organization_id == org).count() > 0
-    has_tool = db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).count() > 0
+    has_tool = _connected_tools(db, org) > 0
     has_phone = db.query(PhoneNumber).filter(
         PhoneNumber.organization_id == org, PhoneNumber.agent_id == agent.id).count() > 0
     has_success = any(classify_outcome(c) == OUTCOME_COMPLETED for c in calls)
