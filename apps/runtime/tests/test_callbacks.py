@@ -321,9 +321,10 @@ def test_r7_the_hand_over_offers_before_it_promises_and_leaving_says_nothing_was
 def test_r8_without_a_live_transfer_nothing_offers_to_connect_you():
     e, tools = engine("en-IN")
     line = say(e, "do you have parking?")          # nothing known about the business
-    assert "connect" not in line and e.state.awaiting == "offer_message"
-    say(e, "yes please")
-    assert e.state.goal == GOAL_LEAD
+    # No "connect you" either way; since 2026-09-25 the name is asked for straight away.
+    assert "connect" not in line and e.state.goal == GOAL_LEAD and e.state.awaiting == "customer_name"
+    line = say(e, "yes please")
+    assert any(v in line for v in P.variants("en-IN", "go_ahead_name"))
 
 
 def test_a_tenants_take_message_that_answers_ok_false_is_not_promised():

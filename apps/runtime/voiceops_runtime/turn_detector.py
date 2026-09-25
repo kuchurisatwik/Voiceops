@@ -29,10 +29,31 @@ _DANGLING = frozenset((
     "am", "was", "were", "you", "your", "i", "we", "they", "he", "she", "our", "their", "this", "that", "these",
     "those", "which", "what", "when", "where", "how", "who", "much", "many", "get", "got", "please",
     # Hindi and Telugu put the verb last and end phrases with postpositions ("5 PM కి", "मुझे ... के लिए"),
-    # so only conjunctions and "that is" fillers count as unfinished there.
-    "और", "aur", "या", "ya", "फिर", "phir", "तो", "toh", "matlab", "मतलब", "और फिर",
+    # so only conjunctions and "that is" fillers count as unfinished there. Not "ya": in Indian English
+    # it is "yes", and "Ya." waited the long delay.
+    "और", "aur", "या", "फिर", "phir", "तो", "toh", "matlab", "मतलब", "और फिर",
     "అండ్", "మరియు", "లేదా", "ఇంకా", "ఇంకో", "అంటే", "inka", "leda", "mariyu", "ante",
 ))
+# Of those, conjunctions and fillers leave the sentence open even when speech recognition put a full
+# stop after them. The rest (pronouns, question words, "please") end a finished sentence when it is
+# punctuated: "for what?", "No, thank you.", "Where are you?" and "Yes please" waited 1.4 s (21fd9a).
+_ALWAYS_DANGLING = frozenset((
+    "and", "or", "but", "so", "um", "uh", "like", "because", "also", "then", "if",
+    "और", "aur", "या", "फिर", "phir", "तो", "toh", "matlab", "मतलब", "అండ్", "మరియు", "లేదా", "ఇంకో", "అంటే",
+    "leda", "mariyu", "ante",
+))
+# Tag questions end in a conjunction: "...today or?", "...అవుతుంది లేదా?" (isn't it?).
+_TAG_QUESTION = frozenset(("or", "లేదా", "या", "leda"))
+_ENDS_A_SENTENCE = frozenset(("you", "it", "this", "that", "these", "those", "do", "does", "is", "are", "am",
+                              "what", "which", "where", "how", "who", "much", "many", "please", "in", "with"))
+_CLOSING_PHRASES = ("thank you", "thanks", "thank you so much", "yes please", "no please", "do it", "that's it",
+                    "that is it", "that's all", "that is all")
+# "ఇంకా" is "and" before more words, but "yet" after a finished verb: "ఏం అనుకోలేదు ఇంకా." (I haven't
+# decided yet) waited 1.4 s (45747a).
+_STILL = frozenset(("ఇంకా", "inka"))
+_FINITE_VERB = re.compile(r"(?:లేదు|లేను|లేదండి|లేరు|లేవు|ాను|ాము|ాం|ారు|ింది|ుంది|ాడు|ాను అండి)$")
+# A lone "to me" / "my" is the start of a sentence: "నాకు" alone was answered, and talked over (aa4ac3).
+_LONE_PRONOUNS = frozenset(("నాకు", "మాకు", "నా", "మా", "మీకు", "मुझे", "हमें", "मेरा", "मेरी", "हमारा", "me", "my"))
 # English said by a Telugu or Hindi caller comes back in their script, so the same hanging words
 # arrive as "దెన్" (then), "లైక్" (like), "सो" (so). None matched, and a caller pausing after
 # "...అనుకుంటున్నానండి లైక్." was answered with a 21 s services list they then talked over.
@@ -87,10 +108,23 @@ class RuleTurnDetector:
         awaiting = self._awaiting() or None
         if text.endswith(","):
             return 0.0
-        last = _TRAILING_PUNCT.sub("", text).rsplit(maxsplit=1)[-1].lower().strip("\"'")
-        if last in _DANGLING or last in _SCRIPT_DANGLING:
+        body = _TRAILING_PUNCT.sub("", text)
+        words_so_far = body.rsplit(maxsplit=2)
+        last = words_so_far[-1].lower().strip("\"'")
+        punctuated = text.rstrip().endswith((".", "?", "!", "।"))
+        asked = text.rstrip().endswith("?")
+        if body.lower().endswith(_CLOSING_PHRASES):
+            return 1.0                   # "thank you", "no, thank you", "yes please": nothing follows
+        if last in _STILL:
+            before = words_so_far[-2] if len(words_so_far) >= 2 else ""
+            return 1.0 if punctuated and _FINITE_VERB.search(before) else 0.0
+        if last in _ALWAYS_DANGLING or last in _SCRIPT_DANGLING:
+            return 1.0 if asked and last in _TAG_QUESTION else 0.0
+        if last in _DANGLING and not (asked or (punctuated and last in _ENDS_A_SENTENCE)):
             return 0.0
-        if last in _OPEN_PRONOUNS and not text.rstrip().endswith((".", "?", "!", "।")):
+        if len(body.split()) == 1 and not punctuated and last in _LONE_PRONOUNS:
+            return 0.0
+        if last in _OPEN_PRONOUNS and not punctuated:
             return 0.0
         if awaiting == "phone_number":
             digits = S.digits_from_words(text, self._language())

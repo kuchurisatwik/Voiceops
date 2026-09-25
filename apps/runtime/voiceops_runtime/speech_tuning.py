@@ -84,21 +84,39 @@ def split_whole(text: str, *, max_len: int = WHOLE_PIECE_MAX) -> list[tuple[str,
     return pieces
 
 
+# After the first piece, a streamed reply is cut at sentence ends only (and at a space past this
+# length when a sentence runs on).
+_NEVER = 10**9
+
+
 class AdaptiveClauseStream(tokenize.token_stream.BufferedSentenceStream):
-    """Clause pieces for text that streams in, sentence pieces for text that arrives whole.
+    """A clause-sized first piece, then whole sentences, for text that streams in; sentence pieces
+    for text that arrives whole.
 
     Measured 2026-09-05: synthesising a ready reply clause by clause left 0.3-0.8 s of silence
     between clauses ("We offer teeth cleaning," ... "fillings,"), which callers hear as choppy or
-    missing speech. Clause pieces only pay off while a model is still writing the sentence.
+    missing speech. Clause pieces only pay off while a model is still writing the first sentence;
+    for the rest of a streamed reply they cut mid-phrase ("your Masters application | for the US",
+    12 of 31 seams in the 2026-09-25 calls), and each piece is synthesised as its own utterance.
     """
 
     def __init__(self, *, min_len: int, max_len: int, context_len: int) -> None:
+        self._first_piece = functools.partial(split_clauses, min_len=min_len, max_len=max_len)
+        self._started = False
         super().__init__(
-            tokenizer=functools.partial(split_clauses, min_len=min_len, max_len=max_len),
+            tokenizer=self._split,
             min_token_len=1,  # emit every completed piece immediately
             min_ctx_len=context_len,
         )
         self._first_push = True
+
+    def _split(self, text: str) -> list[tuple[str, int, int]]:
+        if self._started:
+            return split_clauses(text, min_len=_NEVER, max_len=WHOLE_PIECE_MAX)
+        pieces = self._first_piece(text)
+        if len(pieces) >= 2:
+            self._started = True     # the stream emits pieces[0] now; whole sentences after it
+        return pieces
 
     def push_text(self, text: str) -> None:
         if self._first_push and text:
@@ -106,6 +124,10 @@ class AdaptiveClauseStream(tokenize.token_stream.BufferedSentenceStream):
             if len(text) >= WHOLE_TEXT_CHARS:
                 self._tokenize_fnc = split_whole
         super().push_text(text)
+
+    def flush(self) -> None:
+        super().flush()
+        self._started = False        # a new segment starts with its own early first piece
 
 
 class ClauseTokenizer(tokenize.tokenizer.SentenceTokenizer):

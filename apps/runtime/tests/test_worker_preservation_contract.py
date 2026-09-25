@@ -154,7 +154,12 @@ def _say(engine: ConversationEngine, utterance: str) -> str:
 
 # Without live transfer (the default) the offer is a message only - never "connect you to someone",
 # which the receptionist cannot do.
-_DEFLECTION = P.phrase("en-IN", "no_info_msg")
+_DEFLECTION = P.phrase("en-IN", "handover_intro")     # the hand-off since 2026-09-25
+
+
+def _is_deflection(spoken: str) -> bool:
+    """Says it has no such information and asks for the name so the team can call - never guesses."""
+    return spoken.startswith(_DEFLECTION) and any(v in spoken for v in P.variants("en-IN", "ask_customer_name"))
 
 
 def test_no_knowledge_base_response_is_preserved():
@@ -164,11 +169,11 @@ def test_no_knowledge_base_response_is_preserved():
     assert 'if rag_client is None:' in _WORKER_SRC
     e = _engine(search=None)
     spoken = _say(e, "what are your opening hours?")
-    assert spoken == _DEFLECTION
-    # Without a live transfer the honest offer is a message the team calls back on.
-    assert "message" in spoken and "call you back" in spoken and "connect" not in spoken
+    assert _is_deflection(spoken)
+    # Without a live transfer the honest offer is the team calling back - never "connect you".
+    assert "call you" in spoken and "connect" not in spoken
     assert e.decision.kind == "say"  # never handed to the model to guess
-    assert e.state.awaiting == "offer_message"  # a "yes" to the offer starts taking the message
+    assert e.state.awaiting == "customer_name" and e.state.handover_pending  # the name, asked straight away
 
 
 def test_no_knowledge_base_offer_includes_a_person_when_the_business_can_transfer():
@@ -186,7 +191,7 @@ def test_empty_result_deflection_is_preserved():
         return []
 
     e = _engine(search=empty)
-    assert _say(e, "do you have parking?") == _DEFLECTION
+    assert _is_deflection(_say(e, "do you have parking?"))
 
 
 def test_backend_failure_deflection_is_preserved():
@@ -195,7 +200,7 @@ def test_backend_failure_deflection_is_preserved():
         raise http_client.ControlPlaneUnavailable("connection refused")
 
     e = _engine(search=boom)
-    assert _say(e, "do you accept insurance?") == _DEFLECTION
+    assert _is_deflection(_say(e, "do you accept insurance?"))
     # ...and the deflection's own offers work: a message is taken as a lead.
     follow_up = _say(e, "please take a message")
     # The deflection offers a message, so "please take a message" accepts it and is acknowledged

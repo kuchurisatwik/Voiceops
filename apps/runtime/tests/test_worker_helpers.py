@@ -230,6 +230,18 @@ def test_the_idempotency_key_fits_the_column_and_carries_no_caller_details():
     assert key == idempotency_key(call, "take_message", dict(reversed(list(args.items())))), "order-free"
     assert key != idempotency_key(call + "x", "take_message", args), "another call is another write"
     assert idempotency_key(call, "check_availability", {"date": "2026-09-26"}) is None, "reads are not keyed"
+    assert idempotency_key(call, "find_appointment", {"phone": "9848012345"}) is None, "reads are not keyed"
+
+
+@pytest.mark.parametrize("tool", ["create_lead", "create_order", "create_ticket", "take_message",
+                                  "book_appointment", "transfer_to_human"])
+def test_a_configured_jobs_tool_is_a_write_unless_it_only_reads(tool):
+    """A job's action is whatever tool its template names; only the engine's two reads are exempt."""
+    from voiceops_runtime.worker import idempotency_key, ran_a_write
+
+    assert ran_a_write([tool]) and ran_a_write(["check_availability", tool])
+    assert idempotency_key("call-1", tool, {"phone": "9848012345"}) is not None
+    assert not ran_a_write(["check_availability", "find_appointment"]) and not ran_a_write([])
 
 
 def test_a_config_the_control_plane_cannot_send_falls_back_to_the_last_one(monkeypatch):
@@ -362,8 +374,9 @@ def test_the_worker_follows_the_model_with_the_engines_offer_and_reports_what_wa
     # The fallback for a model reply with nothing speakable is a statement; the offer that follows
     # it is the engine's, counted and armed. "check_with_team" was an offer nobody counted.
     assert '"check_with_team"' not in src
-    # A cached first line is its own segment, so it plays before a slow tool's result is spoken.
-    assert "yield FlushSentinel()" in src
+    # A cached first line plays at once and the rest of the reply is synthesised in the same segment
+    # (two segments made LiveKit push the second one's audio in a burst: a hole in the voice).
+    assert "cached_then_synthesised(" in src and "FlushSentinel" not in src
     assert "_voice_follows_text" not in src, "the voice is chosen once per reply"
     assert src.count("_reply_voice(") >= 3
 
@@ -437,9 +450,85 @@ def test_the_worker_cancels_a_pending_hang_up_when_a_merge_reopens_the_call():
         encoding="utf-8")
     assert '_current["hangup"] = asyncio.create_task(_hang_up_after_playout())' in src
     assert "hangup.cancel()" in src
-    assert 'MERGE_BLOCKERS = TOOLS_WRITING | {"transfer_to_human"}' in src
+    assert '_merge["wrote"] = _merge["wrote"] or ran_a_write(decision.tools_used)' in src
+    assert "if _can_merge(_merge, pending, now):" in src
     # One word commits while the reply is still being prepared, so the merge can hear it.
     assert 'session.options.interruption["min_words"]' in src
+
+
+_RULE = "Refunds are given within 7 days."
+_WHOLE_RULE = _RULE + " After 7 days a 20 percent fee applies, unless the product arrived damaged."
+
+
+@pytest.mark.parametrize("chunks", [
+    [_RULE, "Delivery is free in Hyderabad.", _WHOLE_RULE],
+    [_RULE, _WHOLE_RULE, "Delivery is free in Hyderabad."],
+])
+def test_the_whole_rule_replaces_its_opening_sentence_in_the_passage_slots(chunks):
+    """The fuller passage was dropped as a repeat of the sentence it begins with, exceptions and all."""
+    from voiceops_runtime.conversation import grounding as G
+
+    assert G.distinct_passages(chunks, 2) == [_WHOLE_RULE, "Delivery is free in Hyderabad."]
+
+
+def test_a_passage_inside_one_already_kept_adds_nothing():
+    from voiceops_runtime.conversation import grounding as G
+
+    assert G.distinct_passages([_WHOLE_RULE, _RULE, "Delivery is free."], 2) == [_WHOLE_RULE, "Delivery is free."]
+    both = "Delivery is free. " + _RULE
+    assert G.distinct_passages(["Delivery is free.", _RULE, both, "Open daily."], 2) == [both, "Open daily."], \
+        "one passage holding two kept ones takes the first's place and frees the other's slot"
+
+
+# ---- words said over the goodbye (review of 2026-09-25, third pass) --------------------------------
+
+def _listen_over_goodbye(speaking_for: float, *, late_at: float | None = None, **limits) -> tuple[str, float]:
+    """Run the hang-up's wait against a caller who talks for ``speaking_for`` seconds."""
+    import time
+
+    async def run():
+        late = asyncio.Event()
+        start = time.monotonic()
+        if late_at is not None:
+            asyncio.get_running_loop().call_later(late_at, late.set)
+        why = await worker._await_late_words(late, lambda: time.monotonic() - start < speaking_for,
+                                             poll_s=0.01, **limits)
+        return why, time.monotonic() - start
+    return asyncio.run(run())
+
+
+def test_the_room_stays_open_while_the_caller_is_still_talking_over_the_goodbye():
+    """A fixed listen window closed the room on a caller mid-sentence: their turn commits only after they stop."""
+    why, took = _listen_over_goodbye(0.4, listen_s=0.1, grace_s=0.1, max_s=3.0)
+    assert why == "quiet" and took >= 0.48, "past the listen window: until they stop, and a moment for the turn"
+
+
+def test_a_quiet_caller_gets_only_the_listen_window():
+    why, took = _listen_over_goodbye(0.0, listen_s=0.2, grace_s=0.05, max_s=3.0)
+    assert why == "quiet" and 0.18 <= took < 1.0
+
+
+def test_a_caller_who_never_stops_is_not_listened_to_for_ever():
+    why, took = _listen_over_goodbye(99.0, listen_s=0.05, grace_s=0.05, max_s=0.3)
+    assert why == "cap" and 0.28 <= took < 1.5
+
+
+def test_a_goodbye_the_callers_turn_confirmed_closes_the_room_at_once():
+    why, took = _listen_over_goodbye(99.0, late_at=0.05, listen_s=2.0, grace_s=2.0, max_s=5.0)
+    assert why == "heard" and took < 1.0
+
+
+def test_the_late_turn_signal_exists_before_the_goodbye_has_played():
+    """Made after playout, a "bye" committed while the goodbye drained found nothing to mark: 4 s of silence."""
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parent.parent / "voiceops_runtime" / "worker.py").read_text(
+        encoding="utf-8")
+    made = src.index('_current["late_turn"] = asyncio.Event()')
+    assert made < src.index('_current["hangup"] = asyncio.create_task(_hang_up_after_playout())')
+    assert 'late = _current.get("late_turn") or asyncio.Event()' in src
+    assert "if not late.is_set() and" in src, "a goodbye already confirmed does not wait again"
+    assert src.count("_cancel_hangup()") >= 2, "a merge and a reopen both drop the hang-up and its signal"
 
 
 def test_cached_audio_counts_as_the_replys_first_audio():

@@ -7,6 +7,10 @@ Hindi and Telugu so the voice reads them as Hindi and Telugu, not as romanised E
 """
 from __future__ import annotations
 
+import re
+
+from voiceops_runtime.script_language import voice_language
+
 DEFAULT_LANGUAGE = "en-IN"
 
 # STT and config tags -> the BCP-47 tag the Sarvam voice expects.
@@ -20,9 +24,9 @@ LANGUAGE_NAME = {"en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu"}
 # Compliance disclosure (AI + recording) in ONE short sentence: the caller waits for all of it
 # before they can speak, and the old two-sentence version took 5.5-8.9 s to play.
 DISCLOSURE = {
-    "en-IN": "Hi, this is the clinic's AI assistant on a recorded line.",
-    "hi-IN": "नमस्ते, मैं क्लिनिक की AI असिस्टेंट हूँ, यह कॉल रिकॉर्ड हो सकती है।",
-    "te-IN": "నమస్కారం, నేను క్లినిక్ AI అసిస్టెంట్‌ని, ఈ కాల్ రికార్డ్ కావచ్చు.",
+    "en-IN": "Hi, this is an AI assistant on a recorded line.",
+    "hi-IN": "नमस्ते, मैं AI असिस्टेंट हूँ, यह कॉल रिकॉर्ड हो सकती है।",
+    "te-IN": "నమస్కారం, నేను AI అసిస్టెంట్‌ని, ఈ కాల్ రికార్డ్ కావచ్చు.",
 }
 QUESTION = {
     "en-IN": "How can I help?",
@@ -47,10 +51,33 @@ DISCLOSURE_NAMED = {
 }
 
 
+# The caller waits for the whole opening before they can speak: a 13 s greeting was talked over within
+# 14 ms (aa4ac3). Longer than this, only the greeting's closing question is kept.
+GREETING_MAX_CHARS = 90
+_SENTENCE = re.compile(r"(?<=[.!?।])\s+")
+
+
+def _greeting(lang: str, greeting: str) -> str:
+    """The configured greeting as it can be said after the disclosure, or the standard question.
+
+    A Telugu or Hindi agent's greeting typed in English was read by the Telugu voice straight after a
+    Telugu disclosure ("నమస్కారం, నేను ... Thank you for calling SecureShield Insurance. I can help you
+    with policies, renewals, claims ..."): the disclosure already names the business, so a greeting in any
+    other language than the agent's (English on Telugu, Telugu on Hindi, Hindi on English) gives way to
+    the question in the agent's language.
+    """
+    if not greeting or voice_language(greeting, lang) != lang:
+        return QUESTION[lang]
+    if len(greeting) <= GREETING_MAX_CHARS:
+        return greeting
+    question = next((s for s in reversed(_SENTENCE.split(greeting)) if s.rstrip().endswith("?")), "")
+    return question if question and len(question) <= GREETING_MAX_CHARS else QUESTION[lang]
+
+
 def opening_line(language: str, greeting: str | None = None, business_name: str | None = None) -> str:
     """Disclosure first, then the configured greeting (or the standard question)."""
     lang = normalize_language(language)
-    tail = (greeting or "").strip() or QUESTION[lang]
+    tail = _greeting(lang, (greeting or "").strip())
     name = (business_name or "").strip()
     disclosure = DISCLOSURE_NAMED[lang].format(name=name) if name else DISCLOSURE[lang]
     return disclosure + " " + tail

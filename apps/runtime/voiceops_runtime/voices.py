@@ -70,15 +70,24 @@ BULBUL_V3_SPEAKERS = frozenset((
     "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani", "mohit", "kavitha", "rehan", "soham",
     "rupali",
 ))
+# The plugin refuses a speaker missing from its own table before any request is made (newer server
+# voices such as "anand" or "tarun" among them), so a usable voice is one both accept.
+try:
+    from livekit.plugins.sarvam.tts import MODEL_SPEAKER_COMPATIBILITY as _PLUGIN_TABLE
+
+    USABLE_SPEAKERS = BULBUL_V3_SPEAKERS & frozenset(_PLUGIN_TABLE.get("bulbul:v3", {}).get("all", ()))
+except Exception:  # noqa: BLE001 - without the plugin, the server's list is the only one
+    USABLE_SPEAKERS = BULBUL_V3_SPEAKERS
 # Female voices that were offered once and are gone: the replacement keeps a woman's voice.
 _RETIRED_FEMALE = frozenset(("amelia", "sophia", "anushka", "manisha", "vidya", "arya"))
 FEMALE_FALLBACK = "ritu"
 MALE_FALLBACK = "shubh"
 
 
-def supported_speaker(speaker: str | None) -> str:
-    """``speaker`` when Sarvam accepts it, else the closest supported voice."""
-    name = (speaker or "").strip().lower()
-    if name in BULBUL_V3_SPEAKERS:
+def supported_speaker(speaker: object) -> str:
+    """``speaker`` when Sarvam and the plugin accept it, else the closest usable voice. Anything that
+    is not a name (a number, a list from a hand-edited config) is treated as no voice at all."""
+    name = speaker.strip().lower() if isinstance(speaker, str) else ""
+    if name in USABLE_SPEAKERS:
         return name
     return FEMALE_FALLBACK if name in _RETIRED_FEMALE else MALE_FALLBACK

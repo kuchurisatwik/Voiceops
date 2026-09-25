@@ -92,7 +92,7 @@ def test_sarvam_tts_decodes_base64_and_sends_correct_request():
 
     assert chunks == [audio]  # base64 decoded back to raw bytes
     assert captured["path"] == "/text-to-speech"
-    assert captured["payload"]["language_code"] == "hi-IN"
+    assert captured["payload"]["target_language_code"] == "hi-IN"
     assert captured["payload"]["speaker"] == "ritu"
     assert captured["payload"]["model"] == "bulbul:v3"
 

@@ -154,10 +154,23 @@ _ABOUT_BEING_CONTACTED = _rx(
     r"[^.?!]*\bmy\b")
 
 
+# A person of the business reaching the caller: "Can a staff member call me?", "Can someone from the team
+# call me?", "Please have a representative ring me" took the callback before the person words were bounded
+# to request verbs, and then went to free chat (review of 2026-09-25). Not "my staff call me Ravi", and
+# not turned down ("please don't have anyone call me").
+_PERSON_CALLS_ME = _rx(
+    r"(?<!my )\b(?:staff|team|representative|human|person|operator|receptionist|agent|executive|advisor|adviser|"
+    r"manager|someone|somebody|anyone|anybody)(?:\s+members?)?(?:\s+from\s+(?:the|your)\s+(?:team|office|staff))?"
+    r"\s+(?:to\s+)?(?:call|phone|ring|contact|reach|get back to)\s+(?:me|us)\b")
+_NEGATED = _rx(r"\b(?:don't|dont|do not|never|no need|not)\b")
+
+
 def _requests_contact(clause: str) -> bool:
     if _SELF_CALLBACK.search(clause) or _ABOUT_BEING_CONTACTED.search(clause):
         return False
-    return bool(_CONTACT_ME.search(clause) or (_OUR_TEAM.search(clause) and _REACH_ME.search(clause)))
+    person = _PERSON_CALLS_ME.search(clause)
+    return bool(_CONTACT_ME.search(clause) or (person and not _NEGATED.search(clause[:person.start()]))
+                or (_OUR_TEAM.search(clause) and _REACH_ME.search(clause)))
 
 
 def _stops_contact(text: str) -> bool:
@@ -317,3 +330,164 @@ def wants_more(text: str) -> bool:
     if _NOT_WANTING.search(low) or _HOURS_OR_PLACE.search(low):
         return False
     return bool(_WANTS_MORE.search(low) or (_PRODUCT.search(low) and _ABOUT_TAKING.search(low)))
+
+
+# ---- why are my details being taken? -------------------------------------------------------------
+# "Why do you need my number?", "four number for what?" (for what is my number), "for what reason
+# you took my number?", "नंबर किस लिए चाहिए?", "నా నంబర్ ఎందుకు?". On 21fd9a (2026-09-25) the
+# caller asked twice and was read their number back, then handed over - never told. The model is
+# not allowed to talk about call backs, so only the engine can answer this.
+_DETAIL = r"(?:number|phone|mobile|details|name|contact|info|information)"
+_WHY_DETAILS = _rx(
+    rf"\bwhy\b[^.?!,]*\b(?:need|want|take|took|taking|ask|asking|asked|collect|note|noting|require)\b[^.?!,]*"
+    rf"\b{_DETAIL}\b|"
+    rf"\b{_DETAIL}\b[^.?!,]{{0,20}}\b(?:for what|what for)\b|"
+    rf"\b(?:for what|what is the|what's the) (?:reason|purpose)\b[^.?!,]*\b{_DETAIL}\b|"
+    rf"\bwhat (?:will|would|do|are) you (?:do|doing|going to do|use)\b[^.?!,]*\b{_DETAIL}\b|"
+    rf"\bwhy (?:do|did|would|are) (?:you|u)\b[^.?!,]*\b{_DETAIL}\b|"
+    r"(?:नंबर|नम्बर|फोन|फ़ोन|डिटेल्स|नाम|जानकारी)[^.?!।]{0,25}(?:क्यों|किस लिए|किसलिए|किस काम)|"
+    r"(?:क्यों|किस लिए|किसलिए)[^.?!।]{0,25}(?:नंबर|नम्बर|फोन|फ़ोन|डिटेल्स|नाम)|"
+    r"\b(?:number|details|naam)\b[^.?!]{0,25}\b(?:kyun|kyon|kis liye|kisliye)\b|"
+    r"(?:నంబర్|నెంబర్|నంబరు|ఫోన్|డీటెయిల్స్|వివరాలు|పేరు)[^.?!]{0,25}(?:ఎందుకు|దేనికి|దేని కోసం|ఎందుకోసం)|"
+    r"(?:ఎందుకు|దేనికి)[^.?!]{0,25}(?:నంబర్|నెంబర్|నంబరు|ఫోన్|డీటెయిల్స్|వివరాలు|పేరు)|"
+    # "नंबर का क्या करोगे?" / "मेरा नंबर लेकर क्या करेंगे?" (what will you do with my number?) went to the
+    # model, which may not talk about call backs (review of 2026-09-25).
+    r"(?:नंबर|नम्बर|फोन|फ़ोन|डिटेल्स|नाम|जानकारी)[^.?!।]{0,25}क्या कर(?:ोगे|ेंगे|ेगी|ोगी|ना है|नी है)|"
+    r"\b(?:number|details|naam)\b[^.?!]{0,25}\bkya kar(?:oge|enge|egi|ogi)\b|"
+    r"(?:నంబర్|నెంబర్|డీటెయిల్స్|వివరాలు|పేరు)[^.?!]{0,25}ఏం చేస్తారు")
+
+
+# A document's number is not the caller's contact: "why do you need my Aadhaar number for the claim?"
+# asks about the rules, and the knowledge base answers it.
+_DOCUMENT_NUMBER = _rx(
+    r"\b(?:aadhaar|aadhar|pan|passport|policy|account|card|vehicle|registration|claim|booking|order|kyc)\s+"
+    r"(?:number|no|details)\b|"
+    r"(?:ఆధార్|పాన్|పాస్‌పోర్ట్|పాలసీ|క్లెయిమ్|అకౌంట్|వెహికల్)\s*(?:నంబర్|నెంబర్)|"
+    r"(?:आधार|पैन|पासपोर्ट|पॉलिसी|क्लेम|अकाउंट|गाड़ी)\s*(?:नंबर|नम्बर)")
+
+
+def asks_why_details(text: str) -> bool:
+    """The caller asks why their number / details / name are being taken - a question, answered with
+    the purpose; never a request for a person, a repeat, or a yes."""
+    return bool(_WHY_DETAILS.search(_DOCUMENT_NUMBER.sub(" document ", _norm(text))))
+
+
+# "Why?" and nothing else: "किसलिए?" at the name question was saved as the name, and "क्यों?" was met with
+# the name question again (review of 2026-09-25). Said while a detail is being asked for, it asks why that
+# detail is wanted - the engine knows what was asked; on its own it names nothing.
+_WHY_ALONE = frozenset(
+    _norm(p).strip() for p in (
+        "why", "why so", "why is that", "what for", "for what", "for what reason", "why do you need it",
+        "why do you want it", "kyun", "kyon", "kyu", "kis liye", "kisliye", "kis liye chahiye",
+        "क्यों", "क्यूँ", "क्यूं", "किसलिए", "किस लिए", "क्यों चाहिए", "किसलिए चाहिए", "किस लिए चाहिए", "क्यों जी",
+        "ఎందుకు", "ఎందుకండి", "ఎందుకండీ", "ఎందుకు అండి", "దేనికి", "దేనికండి", "ఎందుకోసం", "దేని కోసం",
+        "ఎందుకు కావాలి",
+    ))
+
+
+def asks_why(text: str) -> bool:
+    """A bare "why?" in any of the three languages (see _WHY_ALONE)."""
+    return re.sub(r"[\s.,!?।]+", " ", _norm(text)).strip() in _WHY_ALONE
+
+
+# ---- polite refusals and "later" ------------------------------------------------------------------
+# "It's okay", "పర్వాలేదు", "कोई बात नहीं" in reply to "someone can call you - your name?" turn it
+# down; the yes/no extractor read them as yes. Whole short replies only. Not "that's fine", "it's fine"
+# or "no problem": in Indian English those usually say yes ("That's fine" to "shall I book?" books).
+_SOFT_DECLINES = frozenset(
+    _norm(p).strip() for p in (
+        "it's okay", "its okay", "that's okay", "thats okay", "it's ok", "that's ok", "no problem thanks",
+        "never mind", "leave it", "not needed", "no need", "not required", "it's alright", "that's alright",
+        "పర్వాలేదు", "పర్లేదు", "పర్వాలేదు అండి", "పర్లేదు అండి", "అవసరం లేదు", "అవసరం లేదండి", "వద్దులే", "వద్దులే అండి",
+        "कोई बात नहीं", "रहने दो", "रहने दीजिए", "ज़रूरत नहीं", "जरूरत नहीं", "ज़रूरत नहीं है", "जरूरत नहीं है",
+        "koi baat nahi", "rehne do", "rehne dijiye",
+    ))
+_DEFERS = _rx(
+    r"\b(?:later|think about it|let me think|i'll think|will think|i will think|some other time|next time|"
+    r"not now|not today|another time)\b|\b(?:need|want|have) to think\b|"
+    r"\b(?:discuss|check|talk|consult)\s+(?:it\s+|this\s+)?with (?:my|the)\b|"
+    r"ఆలోచి|తర్వాత|ఇంకోసారి చెప్తా|మళ్ళీ చెప్తా|సోచ|सोच|बाद में|फिर कभी|अगली बार|घर पर (?:बात|पूछ)|"
+    r"\bbaad mein\b|\bsoch\b")
+
+
+def soft_declines(text: str) -> bool:
+    """A polite, whole-reply "no" that the yes/no extractor would take for a yes."""
+    bare = re.sub(r"[\s.,!?।]+", " ", _norm(text)).strip()
+    return bare in _SOFT_DECLINES
+
+
+def defers(text: str) -> bool:
+    """"Later", "let me think", "తర్వాత చెప్తాను": not now - never consent, never a name. So is "I will call
+    back" / "నేను మళ్ళీ కాల్ చేస్తాను" / "मैं फिर से कॉल करूँगा": the caller will call themselves (the Telugu
+    one was saved as a name and taken as a yes, review of 2026-09-25). A call asked for ("call me back",
+    "can you call me again") is not one: the calling must be the caller's own (see _SELF_CALLBACK)."""
+    low = _norm(text)
+    return len(low.split()) <= 8 and bool(_DEFERS.search(low) or _SELF_CALLBACK.search(low))
+
+
+# ---- stating what they want -------------------------------------------------------------------------
+# "నేను మాస్టర్ చేయాలనుకుంటున్నాను" (I want to do a master's), "నాకు హెల్త్ ఇన్సూరెన్స్ కావాలి", "मुझे
+# गाइडेंस चाहिए", "I need a sofa": the most common way a caller says they want the business's service.
+# The 45747a caller said it three times and left with nothing saved (2026-09-25).
+_WANT = _rx(
+    r"\b(?:i want|i need|i'd like|i would like|i am looking for|i'm looking for|looking for|planning to|"
+    r"i'm planning|i am planning|we want|we need)\b|"
+    r"[ఀ-౿]+ాలనుకుంటున్న|[ఀ-౿]+ాలని ఉంది|కావాలి|కావాలండి|"
+    r"चाहिए|करना है|करनी है|लेना है|लेनी है|करना चाहता|करना चाहती|चाहता हूँ|चाहता हूं|चाहती हूँ|चाहती हूं|"
+    r"\bchahiye\b|\bkarna hai\b")
+# Not a want for the business's service: time, a minute, a negation, hours and directions, or wanting to
+# think it over first ("I want to think about it", "నేను ఆలోచించాలనుకుంటున్నాను" were taken as a yes).
+_NOT_A_WANT = _rx(
+    r"\b(?:time|minute|second|moment)\b|టైం|టైమ్|సమయం|నిమిషం|समय|मिनट|సెకండ్|"
+    r"\b(?:don't|do not|not)\b|వద్దు|అక్కర్లేదు|లేదు|नहीं चाहिए|नहीं|\bnahi\b|"
+    r"\b(?:think|discuss|consult)\b|\b(?:check|talk) (?:it )?with\b|\bask my\b|ఆలోచి|सोच|\bsoch\b")
+
+
+_ASKING = re.compile(r"(?:do|does|did|should|will|would|can|could|is|are|am|shall|must)")
+
+
+def states_a_want(text: str) -> bool:
+    """The caller says what they want ("I need", "కావాలి", "चाहिए") - interest in the business's service."""
+    if "?" in (text or ""):
+        return False                 # "do I need a referral?" asks about a rule; it wants nothing
+    for clause in _clauses(text):
+        if _ASKING.match(clause.strip()):
+            continue
+        if _WANT.search(clause) and not _NOT_A_WANT.search(clause) and not _HOURS_OR_PLACE.search(clause):
+            return True
+    return False
+
+
+# ---- "I already told you" --------------------------------------------------------------------------
+# Told to the agent, and asked again: "why do you ask for a referral?" asks about a rule, and "the doctor
+# told me I need a root canal" or "I told the agent already - what's the claim status?" are not about us.
+_ALREADY_TOLD = _rx(
+    r"\balready told you\b|\bi (?:already )?told you\b|\bi (?:just )?said\b[^.?!]*\b(?:before|already|earlier)\b|"
+    r"\bwhy (?:are|do) you (?:keep )?ask(?:ing)?(?: me)?(?: (?:again|that again|the same)\b|\s*(?:[?.!,]|$))|"
+    r"\basking (?:me )?again\b|"
+    # Not "అడిగారు కదా" (you asked, right?): it is how a repeat request starts ("...డీటెయిల్స్ అడిగారు కదా,
+    # మళ్ళీ ఒకసారి చెప్పరా?"), and it moved that one to the knowledge base (review of 2026-09-25).
+    r"మీకు[^.?!,]{0,25}చెప్ప|చెప్పాను కదా|చెప్పానా|చెప్పాగా|మళ్ళీ ఎందుకు అడుగు|ఎందుకు మళ్ళీ అడుగు|"
+    r"(?:आपको|आप को|तुमको|तुम्हें)[^.?!,।]{0,25}बता|मैंने[^.?!,।]{0,25}बताया|बताया ना|बता चुका|बता चुकी|पहले ही बता|"
+    r"(?:फिर से|दोबारा|बार बार) क्यों पूछ|क्यों (?:फिर से|दोबारा|बार बार) पूछ|\bbataya tha na\b|\bphir se kyun puch|"
+    # Without "you" or "I", and at the start of the reply: "बताया तो था", "बता दिया ना", "पहले बता दिया",
+    # "मैंने बोला था", "చెప్పానుగా", "ఇంతకుముందే చెప్పాను" were saved as the caller's name (review of
+    # 2026-09-25). A third person telling ("डॉक्टर ने बताया था कि ...") or telling someone else ("ఏజెంట్ కి
+    # ఇంతకుముందే చెప్పాను", "मैंने डॉक्टर को बता दिया") is not about us: without "you", only at the start.
+    r"बताया तो था|बताया था ना|बता दिया ना|बोल दिया ना|"
+    r"^\s*(?:पहले|अभी|already|ऑलरेडी)(?: ही)? (?:बताया|बता दिया|बता चुक|बोला|बोल दिया)|"
+    r"मैंने(?:(?!को |से )[^.?!,।]){0,25}(?:बोला|कहा|बता दिया)|^\s*(?:बताया|बता दिया|बोला|बोल दिया|कहा था)|"
+    r"\bmaine\b(?:(?!\bko\b)[^.?!]){0,25}\b(?:bataya|bola|kaha)\b|^\s*(?:bataya|bola|bata diya|bol diya)\b|"
+    r"^\s*(?:pehle|abhi|already)\s+(?:hi\s+)?(?:bataya|bata diya|bola)\b|\bbata diya na\b|"
+    r"చెప్పానుగా|చెప్పాను గా|చెప్పాను కద|"
+    r"^\s*(?:ఇంతకు ?ముందే|ముందే|ఇప్పుడే|ఆల్రెడీ|already) చెప్పా(?:ను|నుగా|నండి|గా|ం)(?![ఀ-౿])")
+
+
+def complains_already_told(text: str) -> bool:
+    """"Why are you asking again? I told you" - a complaint about being asked twice, never "repeat"."""
+    return bool(_ALREADY_TOLD.search(_norm(text)))
+
+
+def names_a_product(text: str) -> bool:
+    """A plan, a policy, a package - what a callback business sells."""
+    return bool(_PRODUCT.search(_norm(text)))

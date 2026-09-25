@@ -3632,6 +3632,8 @@
     else if (o.includes("transfer")) { cls = "bg-[#b45309]/10 text-[#b45309]"; label = "Human transfer"; }
     else if (o === "failed" || o === "error") { cls = "bg-error/10 text-error"; label = "Failed"; }
     else if (o === "callback_not_taken") { cls = "bg-[#0891b2]/10 text-[#0e7490]"; label = "Callback not saved"; }
+    // Wanted the service and left with nothing saved: a lead the team should follow up.
+    else if (o === "partial_interest_not_captured") { cls = "bg-[#0891b2]/10 text-[#0e7490]"; label = "Interested - not saved"; }
     else if (o === "abandoned") { cls = "bg-[#7c3aed]/10 text-[#6d28d9]"; label = "Caller hung up"; }
     return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ' + cls + '">' + esc(label) + "</span>";
   }

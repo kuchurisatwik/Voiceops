@@ -21,6 +21,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import pytest
 from hypothesis import HealthCheck, given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
@@ -48,6 +49,7 @@ from app.routers import demo as demo_router
 from app.services import demo_service
 from app.services.demo_service import DemoValidationError, purge_expired_demos, validate_demo_input
 from app.webhooks import compute_signature
+from scripts import rederive_demo_services
 from tests.conftest import auth_header
 
 _ip_counter = itertools.count(1)
@@ -212,6 +214,180 @@ def test_derive_services_from_business_information():
     # "offers" is not mistaken for "offer" + a stray "s"; duplicates collapse.
     both = {"general": "Apex offers cleaning, fillings and cleaning.", "services": "Implants"}
     assert demo_service.derive_services(both) == ["cleaning", "fillings"]
+
+
+CONSULTANCY_INFO = (
+    "Northstar Education is an overseas education consultancy helping students plan and apply abroad. "
+    "We assist students with university selection, course selection, application preparation and visa "
+    "interview preparation. The consultancy provides an initial profile evaluation based on the student's "
+    "GPA or percentage, graduation year, work experience, projects and internships. We provide guidance for "
+    "IELTS and TOEFL. The voice agent can collect basic student information, provide document checklists "
+    "and connect students with a counselor. Scholarship amounts depend on the organization providing the "
+    "scholarship."
+)
+INSURER_INFO = (
+    "Harbor Insurance is an insurance company providing health, motor, travel and life insurance products to "
+    "individuals and families. We offer four main insurance categories: health insurance, motor insurance, "
+    "travel insurance, and term life insurance. The health plans provide coverage for hospitalization and "
+    "day-care procedures. To report a claim, they should provide their policy number and vehicle number."
+)
+
+
+def test_derived_services_are_what_the_business_offers_not_what_it_asks_for():
+    """45747a (2026-09-25): a consultancy's "services" were its profile evaluation's inputs (GPA,
+    graduation year, projects...), and the engine offered to call a caller back about their projects."""
+    assert demo_service.derive_services({"general": CONSULTANCY_INFO}) == [
+        "university selection", "course selection", "application preparation", "visa interview preparation",
+        "initial profile evaluation", "guidance for IELTS", "TOEFL"]
+
+
+def test_derived_services_skip_a_products_features_and_the_customers_documents():
+    assert demo_service.derive_services({"general": INSURER_INFO}) == [
+        "health insurance", "motor insurance", "travel insurance", "term life insurance"]
+
+
+def test_derived_services_read_what_a_shop_sells_without_prices_or_terms():
+    info = ("We sell sofas, recliner chairs and beds. Our popular products include the Haven 3-Seater Sofa for "
+            "INR 34,999 and the Nordic Queen Bed for INR 29,999. The showroom provides a 10-minute grace period "
+            "for late pickups. For orders above INR 75,000, the sales team can provide a discount of up to 5%.")
+    assert demo_service.derive_services({"general": info}) == [
+        "sofas", "recliner chairs", "beds", "Haven 3-Seater Sofa", "Nordic Queen Bed"]
+
+
+def test_an_offer_verb_is_a_whole_word_and_its_ing_form_still_reads_a_list():
+    # Without a word boundary "offerings include", "provider" and "sellers" gave "ing ..." and "ers of ..."
+    assert demo_service.derive_services({"general": "Our offerings include yoga, pilates and zumba."}) == [
+        "yoga", "pilates", "zumba"]
+    assert demo_service.derive_services({"general": (
+        "Apex is a trusted provider of dental care. We are sellers of fine furniture. Services offered vary.")}) == []
+    assert demo_service.derive_services({"general": (
+        "Apex is a clinic offering general dentistry, root canal treatment, dental implants and braces.")}) == [
+        "general dentistry", "root canal treatment", "dental implants", "braces"]
+    # ... but an "-ing" about someone else, or a list of kinds of one product sold to people, is not a list.
+    assert demo_service.derive_services({"general": (
+        "Scholarship amounts depend on the organization providing the scholarship. SecureShield Insurance is a "
+        "fictional insurance company providing health, motor, travel, and life insurance products to individuals "
+        "and families. We provide routine vaccinations for children and adults.")}) == ["routine vaccinations"]
+    secureshield = INSURER_INFO + (
+        " Our Silver Health Plan provides individual coverage of up to INR 5 lakh. Our motor insurance products "
+        "include third-party liability insurance and comprehensive motor insurance. For health insurance claims, "
+        "customers may be asked to provide hospital bills and discharge summaries. The voice agent can provide "
+        "general information about insurance products, policy status and renewal dates.")
+    assert demo_service.derive_services({"general": secureshield}) == [
+        "health insurance", "motor insurance", "travel insurance", "term life insurance",
+        "third-party liability insurance", "comprehensive motor insurance"]
+
+
+def test_such_as_and_including_name_the_list_instead_of_ending_it():
+    derive = demo_service.derive_services
+    assert derive({"general": "We offer beauty services such as haircuts, hair colouring, facials, waxing and "
+                              "bridal makeup."}) == ["haircuts", "hair colouring", "facials", "waxing", "bridal makeup"]
+    assert derive({"general": "We offer a wide range of services including haircuts, facials, manicures and "
+                              "pedicures."}) == ["haircuts", "facials", "manicures", "pedicures"]
+    assert derive({"general": "We provide specialist care including cardiology, orthopaedics, paediatrics and "
+                              "gynaecology."}) == ["cardiology", "orthopaedics", "paediatrics", "gynaecology"]
+    # Only the umbrella gives way, and a list that turns into inputs is still cut first.
+    assert derive({"general": "We offer haircuts, facials and beauty treatments such as waxing."}) == [
+        "haircuts", "facials", "waxing"]
+    assert derive({"general": "We provide a profile evaluation based on factors such as GPA and projects."}) == [
+        "profile evaluation"]
+
+
+def test_negated_asked_and_help_sentences_and_hours_or_phone_numbers_are_not_services():
+    for text in ("We do not offer cosmetic surgery or home visits.", "We don't sell second-hand furniture",
+                 "We no longer offer walk-in consultations", "The clinic does not provide emergency ambulance "
+                 "services.", "Q: Does the clinic offer home visits? A: No, we don't.",
+                 "We are happy to help with any queries.", "For help with billing, call 98480 12345.",
+                 "We have a special offer on sofas."):
+        assert demo_service.derive_services({"general": text}) == [], text
+    assert demo_service.derive_services({"general": "Not only do we offer cleanings, we sell brushes."}) == [
+        "cleanings", "brushes"]
+    assert demo_service.derive_services({"general": (
+        "We offer consultations Monday to Saturday, 9 AM to 6 PM. We provide home visits and a helpline on "
+        "98480 12345. The clinic provides same-day appointments when slots are available.")}) == [
+        "consultations", "home visits", "same-day appointments"]
+
+
+def test_words_before_the_verb_do_not_throw_away_the_business_list():
+    cases = {
+        "Whether you need a quick trim or a full makeover, we offer haircuts, colouring, facials and bridal makeup.":
+            ["haircuts", "colouring", "facials", "bridal makeup"],
+        "Along with our membership plans, we offer personal training, yoga, zumba and diet consultation.":
+            ["personal training", "yoga", "zumba", "diet consultation"],
+        "Sunrise Travels, a registered IATA agent, offers flight bookings, visa help and tour packages.":
+            ["flight bookings", "visa help", "tour packages"],
+        "Trusted by 500+ clients, we provide tax filing, GST registration and audit services.":
+            ["tax filing", "GST registration", "audit services"],
+        "For our patients' convenience we offer online consultations and home sample collection.":
+            ["online consultations", "home sample collection"],
+        "For students, we offer IELTS coaching, spoken English and visa counselling.":
+            ["IELTS coaching", "spoken English", "visa counselling"],
+    }
+    for text, services in cases.items():
+        assert demo_service.derive_services({"general": text}) == services, text
+    # Still someone else's list: the agent's, a product's, the customer's.
+    for text in ("The voice agent can provide general information about our services.",
+                 "They should provide their policy number and vehicle number.",
+                 "The health plans provide coverage for hospitalization and day-care procedures.",
+                 "If you have a claim, you should provide the documents."):
+        assert demo_service.derive_services({"general": text}) == [], text
+
+
+def test_prices_and_titles_do_not_end_or_split_a_list():
+    derive = demo_service.derive_services
+    assert derive({"general": "We sell the Haven Sofa for Rs. 34,999 and the Nordic Bed for Rs. 29,999."}) == [
+        "Haven Sofa", "Nordic Bed"]
+    assert derive({"general": "We offer haircuts at Rs 300 per person, facials at Rs 800 and threading."}) == [
+        "haircuts", "facials", "threading"]
+    assert derive({"general": "We offer consultations for Rs 499.50 and follow-ups for Rs 199."}) == [
+        "consultations", "follow-ups"]
+    assert derive({"general": "We offer consultations with Dr. Rao, cleanings and whitening."}) == [
+        "consultations with Dr. Rao", "cleanings", "whitening"]
+    assert derive({"general": "We offer consultations (Rs. 500), cleanings and x-rays."}) == [
+        "consultations", "cleanings", "x-rays"]
+    # A comma inside a price list is the list's, not the price's.
+    assert derive({"general": "Our popular products include the Royal Recliner for INR 18,500, the Milano TV Unit "
+                              "for ₹14,999/- onwards and the Urban Wardrobe from INR 1,50,000."}) == [
+        "Royal Recliner", "Milano TV Unit", "Urban Wardrobe"]
+
+
+def test_rederiving_demo_services_only_rewrites_the_agents_a_person_picks(client, capsys):
+    """scripts/rederive_demo_services.py: a list that only splits the same words differently is left alone
+    (one typed a line per item came back as 2 items), the dry run shows both lists, --apply writes only the
+    named agents, and notes that now give nothing never wipe a stored list."""
+    agent_id, other_id = _ids(create_demo(client))[1], _ids(create_demo(client))[1]
+    quiet_id = _ids(create_demo(client, business_information="We are open Monday to Saturday."))[1]
+    factory = client.app.state.session_factory
+    db = factory()
+
+    def store(aid: str, services: list[str]) -> None:
+        version = db.get(AgentVersion, db.get(Agent, aid).current_version_id)
+        version.workflow_json = json.dumps({**json.loads(version.workflow_json), "services": services})
+        db.commit()
+
+    def stored(aid: str) -> list[str]:
+        db.expire_all()
+        return json.loads(db.get(AgentVersion, db.get(Agent, aid).current_version_id).workflow_json)["services"]
+
+    try:
+        store(agent_id, ["general dentistry root canal treatment", "dental implants", "braces"])
+        assert rederive_demo_services.proposals(db) == []
+        store(agent_id, ["health", "motor", "families"])
+        store(other_id, ["families"])
+        store(quiet_id, ["cleaning"])
+        with pytest.raises(SystemExit):
+            rederive_demo_services.main(["--apply"], session_factory=factory)
+        assert rederive_demo_services.main([], session_factory=factory) == 0
+        out = capsys.readouterr().out
+        assert re.search(r"health\s+general dentistry\n\s+motor\s+root canal treatment\n", out), out
+        assert f"WARNING {quiet_id}" in out and "2 demo agent(s) would change" in out
+        assert stored(agent_id) == ["health", "motor", "families"]  # the dry run writes nothing
+
+        rederive_demo_services.main(["--apply", "--agent", agent_id, "--agent", quiet_id], session_factory=factory)
+        assert stored(agent_id) == ["general dentistry", "root canal treatment", "dental implants", "braces"]
+        assert stored(other_id) == ["families"] and stored(quiet_id) == ["cleaning"]
+    finally:
+        db.close()
 
 
 def test_demo_calendar_tools_book_real_appointments_in_the_demo_org(client):

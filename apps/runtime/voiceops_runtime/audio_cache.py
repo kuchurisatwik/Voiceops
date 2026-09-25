@@ -117,6 +117,26 @@ class SpeechCache:
             pass
         return sr, pcm
 
+    def seen_before(self, text: str, language: str, speaker: str, *, pace: float = DEFAULT_PACE,
+                    temperature: float = DEFAULT_TEMPERATURE, pitch: float = DEFAULT_PITCH) -> bool:
+        """True from a line's second sighting on; the first sighting leaves an empty marker.
+
+        Every new engine line used to be synthesised a second time (over REST) just to store it, and
+        lines that only ever fit one caller - their number read back - were kept on disk. A stock
+        phrase is stored from its second use in any call; a one-caller line never is. The marker's
+        name is the line's hash, so it holds nothing of what was said.
+        """
+        key = cache_key(text, language, speaker, self._model, pace=pace, temperature=temperature, pitch=pitch)
+        marker = self._dir / f"{key}.seen"
+        if marker.exists():
+            return True
+        try:
+            self._dir.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        except OSError:
+            pass
+        return False
+
     def get_or_synthesize(self, text: str, language: str, speaker: str, *, pace: float = DEFAULT_PACE,
                           temperature: float = DEFAULT_TEMPERATURE, pitch: float = DEFAULT_PITCH,
                           ) -> tuple[int, bytes] | None:
@@ -125,14 +145,29 @@ class SpeechCache:
             self.synthesize(text, language, speaker, **delivery)
 
 
+# Frames handed over between two yields of the event loop (5 x 20 ms = 100 ms of audio).
+YIELD_EVERY_FRAMES = 5
+
+
 async def frames_from_pcm(sample_rate: int, pcm: bytes) -> AsyncIterator:
-    """Yield 20 ms LiveKit audio frames from raw PCM16 mono (import of livekit deferred for tests)."""
+    """Yield 20 ms LiveKit audio frames from raw PCM16 mono (import of livekit deferred for tests).
+
+    The loop gets control back every 100 ms of audio. Handing LiveKit a whole recorded line in one
+    step made its transcript synchronizer analyse the line's speaking rate in one run (about 15 ms of
+    CPU per second of audio) right after the first frame reached the room's 200 ms audio queue: the
+    caller heard the first syllable, a 150-300 ms hole, then the rest - on nearly every greeting.
+    """
+    import asyncio
+
     from livekit import rtc
 
     hop = sample_rate * FRAME_MS // 1000
     step = hop * 2
-    for i in range(0, len(pcm) - step + 1, step):
+    for n, i in enumerate(range(0, len(pcm) - step + 1, step), start=1):
         yield rtc.AudioFrame(pcm[i:i + step], sample_rate, 1, hop)
+        if n % YIELD_EVERY_FRAMES == 0:
+            await asyncio.sleep(0)
+    await asyncio.sleep(0)
     tail = len(pcm) % step
     if tail >= 2:
         chunk = pcm[len(pcm) - tail:]

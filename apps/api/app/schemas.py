@@ -92,6 +92,20 @@ class AgentConfigIn(BaseModel):
 
     prompt: str | None = None
     voice_settings: dict = Field(default_factory=dict)
+
+    @field_validator("voice_settings")
+    @classmethod
+    def _speaker_is_a_voice(cls, value: dict) -> dict:
+        """A voice the speech service speaks, or none. "sophia" was saved, played nothing, and every
+        call to the agent failed on its first word; a number or a list broke the console page too."""
+        speaker = value.get("speaker")
+        if speaker is None or speaker == "":
+            return value
+        from app.voices import ALLOWED_VOICES
+        if not isinstance(speaker, str) or speaker.strip().lower() not in ALLOWED_VOICES:
+            raise ValueError("unsupported_voice: choose one of " + ", ".join(ALLOWED_VOICES))
+        return {**value, "speaker": speaker.strip().lower()}
+
     # NOTE: named ``model_settings`` (NOT ``model_config``): ``model_config`` is a
     # reserved pydantic attribute (ConfigDict) and naming a field that would clobber
     # it. This maps to the ``model_config_json`` DB column.

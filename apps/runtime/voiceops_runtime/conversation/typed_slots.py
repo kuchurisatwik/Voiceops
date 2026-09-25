@@ -23,6 +23,8 @@ _PINCODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 # A quantity is a number on its own: "4B" in an address or "A17" in a reference is not one.
 _NUMBER_RE = re.compile(r"(?<![A-Za-z0-9])(\d{1,6})(?![A-Za-z0-9])")
 # What speech-to-text makes of a bare number spoken alone ("Two" -> "To").
+# A choice word this short must be said as a word of its own ("upi", not inside "coupling").
+_SHORT_CHOICE = 3
 _NUMBER_HOMOPHONES = {"to": 2, "too": 2, "tu": 2, "for": 4, "fore": 4, "won": 1, "one": 1, "ate": 8, "free": 3,
                       "tree": 3, "sex": 6, "sixth": 6, "fife": 5, "nein": 9, "nine": 9, "tin": 10, "ten": 10}
 
@@ -40,14 +42,17 @@ def extract_custom(text: str, spec: SlotSpec, *, language: str | None, awaiting:
     kind = spec.type
     if kind == "choice":
         low = " " + clean.lower() + " "
+        # "phone pe" / "g pay" said apart are "phonepe" / "gpay" (review of 2026-09-25).
+        joined = low.replace(" ", "")
         best: tuple[int, str] | None = None
         for value, synonyms in spec.options.items():
             for word in (value, *synonyms):
                 w = word.lower().strip()
                 if not w:
                     continue
-                probe = f" {w} " if len(w) <= 3 else w
-                if probe in low and (best is None or len(w) > best[0]):
+                probe = f" {w} " if len(w) <= _SHORT_CHOICE else w
+                said = probe in low or (len(w) > _SHORT_CHOICE and w.replace(" ", "") in joined)
+                if said and (best is None or len(w) > best[0]):
                     best = (len(w), value)
         if best is None:
             return None

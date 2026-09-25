@@ -62,6 +62,7 @@ from app.models import (
 )
 from app.role_templates import get_pack, get_template, suggest_pack
 from app.security import hash_password
+from app.voices import ALLOWED_VOICES, FEMALE_VOICES, MALE_VOICES  # noqa: F401 - re-exported for tests
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +86,8 @@ MAX_GREETING_CHARS = 300
 DEFAULT_LANGUAGE = "en-IN"
 DEFAULT_VOICE = "ritu"
 ALLOWED_LANGUAGES = ("en-IN", "hi-IN", "te-IN")
-# Speakers Sarvam's bulbul:v3 service accepts (its own list, 2026-09-25). The LiveKit plugin's table
-# still had "amelia" and "sophia", which the service refuses: a demo made with either failed on its
-# first word. Voices that only exist on bulbul:v2 (anushka, abhilash, ...) are absent too.
-FEMALE_VOICES = ("ritu", "pooja", "simran", "kavya", "ishita", "shreya", "priya", "neha", "roopa",
-                 "suhani", "rupali", "tanya", "shruti", "kavitha")
-MALE_VOICES = ("shubh", "rahul", "amit", "ratan", "rohan", "dev", "manan", "sumit", "aditya", "kabir",
-               "varun", "aayan", "ashutosh", "advait")
-ALLOWED_VOICES = FEMALE_VOICES + MALE_VOICES
+# Speakers Sarvam's bulbul:v3 service accepts: one list (app.voices) for the demo form and every
+# agent config write.
 # How the voice delivers the words. Offered as named levels because the underlying TTS floats mean
 # nothing to someone filling in a form, and an out-of-range number degrades a call rather than
 # failing loudly. Pace is the synthesiser's speaking rate; expressiveness is its temperature, which
@@ -282,36 +277,178 @@ def build_prompt(business_name: str, greeting: str | None, language: str) -> str
     return prompt
 
 
+# What the business says it offers. Each verb ends at a word boundary: without it "offerings include",
+# "provider" and "sellers" gave "ing include ..." and "ers of ..." items. The "-ing" forms count only after
+# "a/an <noun>" or "we" ("a clinic offering general dentistry, root canal treatment ..."), because "the
+# organization providing the scholarship" is someone else.
+_LIST_NOUNS = r"(?:services|treatments|products|courses|programs|programmes|packages|offerings)"
 _SERVICE_LEAD_RE = re.compile(
-    r"\b(?:offering|offers|offer|providing|provides|provide|specialises? in|specializes? in|"
-    r"services\s+include|treatments\s+include)\s*:?\s*([^.\n]+)",
+    r"\b(?:(?P<verb>offers|offer|offering|provides|provide|providing|sells|sell|selling|"
+    r"speciali[sz](?:es|e|ing)\s+in)\b|" + _LIST_NOUNS + r"\s+includes?\b|"
+    r"(?P<help>(?:assists?|helps?)\s+(?:[\w'’]+\s+){0,2}?with)\b)\s*:?\s*",
     re.IGNORECASE,
 )
 _SERVICE_SPLIT_RE = re.compile(r"\s*(?:,|;|/|\band\b|&|\n|•|\*|-\s)\s*", re.IGNORECASE)
+# Whose list it is: the agent's own instructions ("The voice agent can provide ..."), a product's
+# features ("The health plans provide coverage for ...") and what the customer is asked for ("They
+# should provide their policy number ...") are not what the business offers.
+_NOT_THE_BUSINESS_RE = re.compile(
+    r"\b(?:agent|assistant|receptionist|bot|chatbot|plans?|polic(?:y|ies)|packages?|products?|models?|"
+    r"coverage|covers?|they|you|customers?|clients?|students?|patients?|callers?|users?|applicants?)\b",
+    re.IGNORECASE)
+# ... but those words anywhere before the verb threw away real lists ("Trusted by 500+ clients, we provide
+# tax filing ...", "Sunrise Travels, a registered IATA agent, offers ..."): a "we" right before the verb is
+# the business, and an aside between commas is not the subject.
+_WE_RE = re.compile(r"\bwe(?:\s+[\w'’]+)?\s*$", re.IGNORECASE)
+_ASIDE_RE = re.compile(r",[^,]*,")
+_DESCRIBES_ITSELF_RE = re.compile(r"\b(?:a|an)\s+(?:[\w'’&-]+\s+){1,4}$", re.IGNORECASE)
+_LISTS_ITSELF_RE = re.compile(r"^" + _LIST_NOUNS + r"\s+include", re.IGNORECASE)
+# Not an offer: "We do not offer cosmetic surgery", "We no longer offer walk-in consultations" (unless a
+# "we" follows the negation: "not only do we offer"), a question ("Does the clinic offer home visits?"),
+# help offered "to"/"for" someone ("happy to help with any queries", "For help with billing, call ...")
+# and the noun ("a special offer on sofas").
+_NEGATED_RE = re.compile(r"(?:\b(?:not|never|no\s+longer|cannot|nor)|n['’]t)\b(?:(?!\bwe\b)[^,])*$", re.IGNORECASE)
+_QUESTION_RE = re.compile(r"^\s*(?:q\s*[:.)-]\s*)?(?:do|does|did|can|could|will|would|is|are)\b", re.IGNORECASE)
+_HELP_OFFERED_RE = re.compile(r"\b(?:to|for)\s*$", re.IGNORECASE)
+_NOUN_USE_RE = re.compile(r"\b(?:a|an|the|this|any|special)\s+$", re.IGNORECASE)
+# Where a list of offerings turns into what they depend on or who they are for: "an initial profile
+# evaluation based on the student's GPA, graduation year, projects ..." made the consultancy's services its
+# evaluation inputs, and "... insurance products to individuals and families" gave it "families". A new
+# clause ("..., but ...", "..., we also sell ...") is not part of the list either.
+_PEOPLE = (r"(?:individuals|families|customers|clients|students|patients|people|children|kids|adults|members|"
+           r"businesses|companies|corporates|those|anyone|everyone)")
+_QUALIFIER_RE = re.compile(
+    r"\b(?:based on|depending on|according to|where applicable|so that|in order to|when|whenever|if|unless|we|but|"
+    r"subject to|(?:up)?on request|(?:to|for)\s+(?:all\s+|our\s+|both\s+|eligible\s+)?" + _PEOPLE + r"|"
+    r"for (?:orders|selected|select|eligible|certain))\b|,\s*(?:which|who)\b",
+    re.IGNORECASE)
+# An umbrella gives way to what it names: "beauty services such as haircuts, facials ..." and "a wide range
+# of services including haircuts ..." are lists of haircuts and facials, not of "beauty services".
+_INTRODUCER_RE = re.compile(r"\b(?:such as|including)\b", re.IGNORECASE)
+# "health, motor, travel and life insurance products": lone words (not plural nouns like "sofas, beds")
+# before a general noun are kinds of that noun, and were the insurer's services "health" and "motor".
+_SHARED_HEAD_RE = re.compile(r"\s(?:products|services|solutions|plans|policies|options|categories|insurance|"
+                             r"loans)$", re.IGNORECASE)
+# A price is not part of a name, and its comma or "Rs." is not a separator or a full stop: "the Haven Sofa
+# for Rs. 34,999 and ...", "haircuts at Rs 300 per person, facials ...", "for orders above INR 75,000".
+# Taken out of the whole text before anything else reads it.
+_AMOUNT = r"\d+(?:,\d{2,3})*(?:\.\d+)?"
+_PRICE_RE = re.compile(
+    r"\s*(?:(?:\b(?:for|at|above|below|under|over|from|of|to|up\s*to|only|just|around|about|starting(?:\s+at|"
+    r"\s+from)?|starts?\s+(?:at|from))\s+|[@–-]\s*))*"
+    r"(?:(?:₹|\b(?:inr|rs)\b\.?)\s*" + _AMOUNT + r"|\b" + _AMOUNT + r"\s*(?:rupees\b|/-))"
+    r"(?:\s*(?:lakhs?|lacs?|crores?|k)\b)?(?:\s*/-)?"
+    r"(?:\s*(?:per\s+|/\s*)[^\W\d_]+|\s+(?:a|an)\s+(?:day|week|month|year|hour|night|session|visit|person|head)\b)?"
+    r"(?:\s*onwards\b)?",
+    re.IGNORECASE)
+_EMPTY_BRACKETS_RE = re.compile(r"\s*\(\s*\)")  # what "consultations (Rs. 500)" leaves
+# Terms, not services: "a 10-minute grace period for late arrivals", "a discount of up to 5%", and a phone
+# number ("For help with billing, call 98480 12345").
+_NOT_A_SERVICE_RE = re.compile(r"%|\bdiscount|\bgrace period\b|\bwarranty\b|\brefund|\d+[- ](?:minutes?|hours?|"
+                               r"days?|weeks?|months?|years?)\b|(?:\d[\s-]?){7,}\d", re.IGNORECASE)
+# Opening hours end a name: "consultations Monday to Saturday, 9 AM to 6 PM" offers consultations.
+_WHEN_RE = re.compile(
+    r"\s*\b(?:(?:on|from|every|between|open|daily)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|"
+    r"(?:mon|tue|wed|thu|fri|sat|sun)\s*(?:-|–|to)\s*(?:mon|tue|wed|thu|fri|sat|sun)\b|"
+    r"\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m|p\.m)\b)", re.IGNORECASE)
+_NOT_A_NAME_RE = re.compile(r"^(?:(?:any|on|in|at|to|for|of|from|by|with|about|is|are|was|were|will|can)\s|"
+                            r"(?:more|much more|many more|others?|etc|so on)$)", re.IGNORECASE)
+# A sentence ends at "!", "?", a newline, or a full stop that is not "Dr.", "Rs.", "a.m.", an initial or a
+# decimal point: "consultations with Dr. Rao, cleanings ..." was cut to "consultations with Dr".
+_SENTENCE_END_RE = re.compile(r"[!?\n]|\.(?![^\W_]|\s+\d)")
+_ABBREVIATION_RE = re.compile(r"(?:\b(?i:dr|mr|mrs|ms|rs|st|prof|sr|jr|pvt|ltd|inc|vs|approx|e\.g|i\.e|a\.m|p\.m)"
+                              r"|\b[A-Z])$")
+_LEADING_WORDS_RE = re.compile(r"^(?:(?:a|an|the|also|our)\s+)+", re.IGNORECASE)
 
 
 def _service_items(text: str) -> list[str]:
     items: list[str] = []
     for piece in _SERVICE_SPLIT_RE.split(text):
-        item = piece.strip(" .:-\t")
-        if 2 <= len(item) <= 60 and re.search(r"[^\W\d_]", item) and len(item.split()) <= 6:
+        item = _LEADING_WORDS_RE.sub("", piece.strip(" .:-\t"))
+        item = _WHEN_RE.split(item, maxsplit=1)[0].rstrip(" .:-\t")
+        if (2 <= len(item) <= 60 and re.search(r"[^\W\d_]", item) and len(item.split()) <= 6
+                and not _NOT_A_SERVICE_RE.search(item) and not _NOT_A_NAME_RE.match(item)):
             items.append(item)
     return items
+
+
+def _without_prices(text: str) -> str:
+    return _EMPTY_BRACKETS_RE.sub("", _PRICE_RE.sub("", text))
+
+
+def _sentence_ends(text: str) -> list[int]:
+    """Where each sentence of ``text`` ends (see ``_SENTENCE_END_RE``)."""
+    return [m.start() for m in _SENTENCE_END_RE.finditer(text)
+            if m.group() != "." or not _ABBREVIATION_RE.search(text[max(0, m.start() - 8):m.start()])]
+
+
+def _is_an_offer(lead: re.Match, subject: str) -> bool:
+    """Whether "<subject> <lead> ..." says what the business itself offers (see the patterns above)."""
+    if _QUESTION_RE.match(subject) or _NEGATED_RE.search(subject):
+        return False
+    if _LISTS_ITSELF_RE.match(lead.group(0)):
+        return True
+    if _NOUN_USE_RE.search(subject) or (lead.group("help") and _HELP_OFFERED_RE.search(subject)):
+        return False
+    if _WE_RE.search(subject):
+        return True
+    verb = (lead.group("verb") or "").split()
+    if verb and verb[0].lower().endswith("ing") and not _DESCRIBES_ITSELF_RE.search(subject):
+        return False
+    return not _NOT_THE_BUSINESS_RE.search(_ASIDE_RE.sub(" ", subject))
+
+
+def _list_items(clause: str) -> list[str]:
+    """The names in what follows an offer verb, up to where they turn into conditions or recipients."""
+    clause = re.split(r":(?!\d)", clause)[-1]
+    cut = _QUALIFIER_RE.search(clause)
+    if cut:
+        clause = clause[:cut.start()]
+    while introducer := _INTRODUCER_RE.search(clause):
+        # Only the umbrella (the last item before "such as") goes: "haircuts, facials and beauty treatments
+        # such as waxing" keeps haircuts and facials.
+        umbrella = clause[:introducer.start()].rstrip(" ,;")
+        separators = list(_SERVICE_SPLIT_RE.finditer(umbrella))
+        kept = umbrella[:separators[-1].end()] if separators else ""
+        clause = kept + clause[introducer.end():]
+    items = _service_items(clause)
+    kinds, last = items[:-1], items[-1] if items else ""
+    if kinds and _SHARED_HEAD_RE.search(last) and all(" " not in k and not k.lower().endswith("s") for k in kinds):
+        return []
+    return items
+
+
+def _offered_lists(text: str) -> list[list[str]]:
+    """Each "we offer / sell / provide / assist with ..." list in ``text`` whose subject is the business."""
+    text = _without_prices(text or "")
+    ends = _sentence_ends(text)
+    lists: list[list[str]] = []
+    for lead in _SERVICE_LEAD_RE.finditer(text):
+        start = max((end + 1 for end in ends if end < lead.start()), default=0)
+        stop = min((end for end in ends if end >= lead.end()), default=len(text))
+        if text[stop:stop + 1] == "?" or not _is_an_offer(lead, text[start:lead.start()]):
+            continue
+        items = _list_items(text[lead.end():stop])
+        if items:
+            lists.append(items)
+    return lists
 
 
 def derive_services(categories: dict[str, str]) -> list[str]:
     """A cheap, best-effort list of the services the business named in its information.
 
-    Looks for "we offer / provide / services include ..." sentences in any category,
-    then falls back to splitting a dedicated services section on commas, bullets
-    and newlines. Returns short, de-duplicated phrases (empty when nothing usable).
+    Looks for "we offer / provide / assist with / services include ..." sentences whose subject is
+    the business and that are not negated or asked, with prices taken out, cut where the list turns
+    into what it depends on or who it is for, then falls back to splitting a dedicated services
+    section on commas, bullets and newlines. Returns short, de-duplicated phrases (empty when nothing
+    usable).
     """
     found: list[str] = []
     for text in categories.values():
-        for match in _SERVICE_LEAD_RE.finditer(text or ""):
-            found.extend(_service_items(match.group(1)))
+        for items in _offered_lists(text or ""):
+            found.extend(items)
     if not found and categories.get("services"):
-        found = _service_items(categories["services"])
+        found = _service_items(_without_prices(categories["services"]))
     seen: set[str] = set()
     services: list[str] = []
     for item in found:

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import gc
 import hashlib
 import json
 import os
@@ -57,14 +58,15 @@ from livekit.agents import (
     metrics,
 )
 from livekit.agents import llm as lk_llm
-from livekit.agents.types import NOT_GIVEN, FlushSentinel
+from livekit.agents.types import NOT_GIVEN
 from livekit.agents.voice.agent_session import SessionConnectOptions
 from livekit.plugins import openai, sarvam, silero
 
 from voiceops_runtime import http_client
 from voiceops_runtime.agent_config_client import AgentConfigClient
 from voiceops_runtime.audio_cache import SpeechCache, cache_dir_from_env, frames_from_pcm
-from voiceops_runtime.closers import is_stock_closer
+from voiceops_runtime.closers import EMOJI, is_stock_closer, undecorated
+from voiceops_runtime.conversation import answer_quality as AQ
 from voiceops_runtime.conversation import grounding as G
 from voiceops_runtime.conversation import phrases as P
 from voiceops_runtime.conversation.engine import ConversationEngine
@@ -130,13 +132,31 @@ LLM_FALLBACK_BASE_URL = os.environ.get("VOICEOPS_LLM_FALLBACK_BASE_URL", SARVAM_
 LLM_FALLBACK_API_KEY = os.environ.get("VOICEOPS_LLM_FALLBACK_API_KEY") or LLM_API_KEY
 
 # TTS voice + character. Human-like tone = temperature/pace/pitch, NOT sample rate.
-SARVAM_TTS_SPEAKER = os.environ.get("SARVAM_TTS_SPEAKER") or DEFAULT_VOICE_MAP.resolve("en-IN").voice
+SARVAM_TTS_SPEAKER = supported_speaker(os.environ.get("SARVAM_TTS_SPEAKER") or DEFAULT_VOICE_MAP.resolve("en-IN").voice)
 # Known-good bulbul:v3 speaker used when the configured one is rejected by the plugin.
 SAFE_SPEAKER = "shubh"
 SARVAM_TTS_TEMPERATURE = float(os.environ.get("SARVAM_TTS_TEMPERATURE", "0.7"))
 SARVAM_TTS_PACE = float(os.environ.get("SARVAM_TTS_PACE", "1.0"))
 SARVAM_TTS_PITCH = float(os.environ.get("SARVAM_TTS_PITCH", "0.0"))
 SARVAM_TTS_SAMPLE_RATE = int(os.environ.get("SARVAM_TTS_SAMPLE_RATE", "22050"))
+# How synthesised speech is delivered. Raw PCM at the room's 24 kHz (Sarvam's own recommendation for
+# LiveKit): the MP3 default held back 14-100 ms of each chunk inside the decoder until the next one
+# arrived, and every frame was resampled 22.05 -> 24 kHz on the audio loop. "mp3" restores it.
+TTS_CODEC = os.environ.get("VOICEOPS_TTS_CODEC", "linear16").strip().lower() or "linear16"
+TTS_STREAM_SAMPLE_RATE = 24000
+# A caller talking over the goodbye is heard before the room closes: this long for their words, longer
+# while they are still talking and until this long after they stop (end of speech to committed turn
+# is 0.5-1.4 s), but never past the cap - a television in the room is not a caller.
+HANGUP_LISTEN_S = float(os.environ.get("VOICEOPS_HANGUP_LISTEN_S", "4.0"))
+HANGUP_COMMIT_GRACE_S = float(os.environ.get("VOICEOPS_HANGUP_COMMIT_GRACE_S", "1.5"))
+HANGUP_MAX_LISTEN_S = float(os.environ.get("VOICEOPS_HANGUP_MAX_LISTEN_S", "20.0"))
+_HANGUP_POLL_S = 0.1
+# How much of the call the model sees (the caller's own statements are also in the task state).
+CONTEXT_MAX_CHARS = int(os.environ.get("VOICEOPS_CONTEXT_MAX_CHARS", "1500"))
+CONTEXT_MAX_MESSAGES = int(os.environ.get("VOICEOPS_CONTEXT_MAX_MESSAGES", "12"))
+# The audio loop is checked every 50 ms; a stall this long is logged (Windows timers tick every ~16 ms).
+LOOP_WATCH_S = 0.05
+LOOP_STALL_MS = float(os.environ.get("VOICEOPS_LOOP_STALL_MS", "100"))
 # Opt-in only, and empty by default: see the note where conn_options is built. Setting this bounds
 # websocket setup as well as streaming, so a value that looks generous for synthesis can still fail
 # connections. Left here so the failure path can be exercised deliberately (tests, drills).
@@ -187,7 +207,7 @@ PREEMPTIVE_GENERATION = os.environ.get("VOICEOPS_PREEMPTIVE_GENERATION", "0") no
 # lives in conversation.grounding so the retrieval harness measures what a call is actually given.
 KNOWLEDGE_TOP_K = G.KNOWLEDGE_TOP_K
 # Asked once per call to pull the "about the business" passages into the clinic profile.
-PROFILE_QUERY = "about the clinic services offered treatments provide opening hours address location accept"
+PROFILE_QUERY = "about the business services products offered provide opening hours address location"
 # Turn detection: "vad" commits the turn on Silero end-of-speech plus the endpointing delay;
 # "stt" waits for the STT provider end-of-speech; "model" adds LiveKit's on-device end-of-turn
 # model (v1-mini, English + Hindi). Measured 2026-09-05: the model did merge questions split by a
@@ -262,21 +282,28 @@ VOICE_LOST_MESSAGE = {
 # Two, so one transient failure that the library's own retry absorbs does not end a good call.
 MAX_SILENT_TURNS = int(os.environ.get("VOICEOPS_MAX_SILENT_TURNS", "2"))
 
+_TTS_SAMPLE_RATES = frozenset((8000, 16000, 22050, 24000, 32000, 44100, 48000))
 _TTS_LANGS = {
     "en-IN", "hi-IN", "te-IN", "bn-IN", "gu-IN", "kn-IN",
     "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN",
 }
 
 # The model's whole job description. The workflow lives in the engine, so this stays short
-# (about 120 tokens) and is the same on every turn; the clinic profile, the task state and any
+# (about 230 tokens) and is the same on every turn; the business profile, the task state and any
 # retrieved passages are appended per turn.
 AGENT_INSTRUCTIONS = (
     "You are the phone receptionist for this business. Speak like a professional receptionist: "
-    "one or two short sentences, warm and direct. Answer questions about the clinic from the clinic "
+    "one or two short sentences, warm and direct. Answer questions about the business from the business "
     "profile and the passages you are given, naturally and specifically, like a person who works there. "
     "If something is not in them, say in one short sentence that you don't have that detail; never "
-    "invent hours, prices, doctors, services or policies. Never promise or offer a call back, a message, a "
-    "follow-up or a transfer - the receptionist does that. Never state availability or bookings from memory. "
+    "invent hours, prices, people, products, services or policies. Knowing that the business offers "
+    "something is not knowing its details: if the passages only name it, say we offer it and that you "
+    "don't have its details with you. Never ask whether the caller wants more details or information - "
+    "give them now, or say you don't have them. Do not interview the caller or collect their "
+    "background, history or preferences, and do not assess their case yourself - the business's team "
+    "does that. Ask at most one short question, and only when you cannot answer without it. "
+    "Never promise or offer a call back, a message, a follow-up or a transfer - the receptionist does that. "
+    "Never state availability or bookings from memory. "
     "If the caller wants to book, change or cancel an appointment or reach a person, say you can help and "
     "ask what they need. Never give medical, legal or financial advice. Never mention tools, systems, "
     "lookups or that you are an AI beyond the opening. Do not ask for information that is already "
@@ -332,10 +359,18 @@ def _build_profile(business_name: str, services: list[str], facts: dict, about: 
 # Fragments are joined while the caller has heard nothing back, up to this many messages or seconds.
 MERGE_MAX_MESSAGES = 6
 MERGE_MAX_SECONDS = 20.0
-TOOLS_WRITING = {"book_appointment", "reschedule_appointment", "cancel_appointment", "take_message"}
-# A turn that ran one of these cannot be re-run as part of a merge: the write (or the published
-# transfer request) cannot be taken back.
-MERGE_BLOCKERS = TOOLS_WRITING | {"transfer_to_human"}
+# The only tools the engine calls that change nothing: the slot check before a booking and the
+# lookup of the booking a change refers to. Every other tool writes - and that has to be the
+# default, because a configured job's action is whatever tool its template names (create_lead,
+# create_order, create_ticket). Listing the writes instead let those be re-run by a merge and sent
+# without a key: a caller talking over the success line wrote the job twice.
+READ_ONLY_TOOLS = frozenset({"check_availability", "find_appointment"})
+
+
+def ran_a_write(tools_used) -> bool:
+    """A turn that ran any tool but a read cannot be re-run as part of a merge: the write (or the
+    published transfer request) cannot be taken back."""
+    return any(t not in READ_ONLY_TOOLS for t in tools_used or ())
 
 
 def idempotency_key(call_id: str, name: str, args: dict) -> str | None:
@@ -344,7 +379,7 @@ def idempotency_key(call_id: str, name: str, args: dict) -> str | None:
     A digest, not the arguments themselves: those carry the caller's name, number and words, and
     ran to 242 characters against a 100-character column.
     """
-    if name not in TOOLS_WRITING:
+    if name in READ_ONLY_TOOLS:
         return None
     digest = hashlib.sha256(f"{call_id}:{name}:{json.dumps(args, sort_keys=True)}".encode()).hexdigest()
     return f"{name}:{digest}"
@@ -356,11 +391,118 @@ _config_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 _known_routes: dict[str, dict] = {}
 
 
+_VAD_MODEL = None
+_HEAP_FROZEN = False
+
+
+def _shared_vad():
+    """One Silero model per process. On Windows every call is a thread of one process, and loading
+    the model again at each call start stalled every other call's audio loop for ~80 ms."""
+    global _VAD_MODEL
+    if _VAD_MODEL is None:
+        _VAD_MODEL = silero.VAD.load(min_silence_duration=VAD_MIN_SILENCE)
+    return _VAD_MODEL
+
+
+def _freeze_heap() -> None:
+    """Freeze what is loaded so far (LiveKit, the model clients, the lexicons): a full collection then
+    scans only what calls create. It took 50-90 ms against a 200 ms audio buffer, and ran at random."""
+    global _HEAP_FROZEN
+    if _HEAP_FROZEN:
+        return
+    _HEAP_FROZEN = True
+    gc.collect()
+    gc.freeze()
+
+    def _report(phase, info):
+        if info.get("generation") != 2:
+            return
+        if phase == "start":
+            _gc_started[0] = time.perf_counter()
+        elif _gc_started[0]:
+            took = (time.perf_counter() - _gc_started[0]) * 1000
+            if took >= 20:
+                print(f"[gc] full collection took {took:.0f} ms")
+    gc.callbacks.append(_report)
+
+
+_gc_started = [0.0]
+
+
 def prewarm(proc: JobProcess) -> None:
     """Load Silero VAD once per worker process and pre-synthesise the opening lines, off the hot path."""
-    proc.userdata["vad"] = silero.VAD.load(min_silence_duration=VAD_MIN_SILENCE)
+    proc.userdata["vad"] = _shared_vad()
     proc.userdata["speech_cache"] = _get_speech_cache()
+    _freeze_heap()
     threading.Thread(target=_prewarm_openings, daemon=True).start()
+
+
+async def _chained(head: str, chunks):
+    """``head`` then the rest of a text stream that has been partly read."""
+    if head:
+        yield head
+    async for chunk in chunks:
+        yield chunk
+
+
+async def _next_words(chunks) -> str | None:
+    """The next chunk that has words in it, or None at the end of the stream."""
+    async for chunk in chunks:
+        if chunk.strip():
+            return chunk
+    return None
+
+
+async def cached_then_synthesised(expect: str, cached_frames, text, synthesise, *, on_hit=None):
+    """Frames for one reply whose first line ``expect`` has a recording: the recording at once, then
+    whatever text follows it, synthesised while the recording plays - one segment, no hand-off.
+
+    ``text`` is the reply's text stream, ``synthesise(stream)`` turns a text stream into frames. When
+    the text does not start with exactly the planned line, the whole reply is synthesised instead:
+    playing the recording would say the wrong thing.
+    """
+    chunks = text.__aiter__()
+    head = ""
+    while True:
+        try:
+            head += await chunks.__anext__()
+        except StopAsyncIteration:
+            break
+        said = " ".join(head.split())
+        if said == expect or not expect.startswith(said):
+            break
+    if " ".join(head.split()) != expect:
+        async for frame in synthesise(_chained(head, chunks)):
+            yield frame
+        return
+    if on_hit is not None:
+        on_hit()
+    rest: asyncio.Queue = asyncio.Queue()
+    failed: dict = {}
+
+    async def _synthesise_rest() -> None:
+        try:
+            first = await _next_words(chunks)
+            if first is None:
+                return                   # nothing after the recording: no empty synthesis
+            async for frame in synthesise(_chained(first, chunks)):
+                await rest.put(frame)
+        except Exception as err:  # noqa: BLE001 - raised to LiveKit after the recording
+            failed["err"] = err
+        finally:
+            await rest.put(None)
+
+    task = asyncio.create_task(_synthesise_rest())
+    try:
+        async for frame in cached_frames:
+            yield frame
+        while (frame := await rest.get()) is not None:
+            yield frame
+        if "err" in failed:
+            raise failed["err"]
+    finally:
+        if not task.done():
+            task.cancel()
 
 
 def _get_speech_cache() -> SpeechCache:
@@ -583,19 +725,35 @@ def _merge_plan(unheard: list[str], base: int) -> list[str]:
     return unheard[min(max(base, 0), len(unheard)):]
 
 
+def _can_merge(merge: dict, pending: list[str], now: float) -> bool:
+    """Whether the engine may go back to ``merge["snap"]`` and hear ``pending`` as one utterance:
+    two or more fragments, none of them after a write, within the message and time bounds."""
+    return (len(pending) >= 2 and merge.get("snap") is not None and not merge.get("wrote")
+            and len(pending) <= MERGE_MAX_MESSAGES and now - merge.get("since", 0.0) <= MERGE_MAX_SECONDS)
+
+
+# A reply talked over within its first few words was never heard: the caller had not given up the
+# floor. "ఏం ప్లాన్స్ ప్రొవైడ్ చేస్తారు? ... ట్రావెల్ లో" was answered as two turns because the first
+# reply played "మేము health, motor," before the caller went on (aa4ac3).
+_TALKED_OVER_WORDS = 3
+
+
 def _unheard_user_texts(chat_ctx) -> list[str]:
     """The caller's messages since they last heard the agent, oldest first.
 
     LiveKit commits a turn about 0.3 s into a pause, so one sentence said with pauses arrives as
     several messages ("దెన్", "మీరు", "రియర్ పర్సన్ ..."). A reply abandoned before any audio adds no
     assistant message, and an interrupted one adds only what was played - so everything after the
-    last assistant message with text is what the caller has said since they last heard us.
+    last assistant message the caller heard is what they have said since they last heard us. One cut
+    off within its first few words does not count as heard.
     """
     texts: list[str] = []
     for item in reversed(list(getattr(chat_ctx, "items", []) or [])):
         role = getattr(item, "role", None)
         text = (getattr(item, "text_content", None) or "").strip()
         if role == "assistant" and text:
+            if getattr(item, "interrupted", False) and len(text.split()) <= _TALKED_OVER_WORDS:
+                continue
             break
         if role == "user" and text:
             texts.append(text)
@@ -610,15 +768,46 @@ def _chunk_text(chunk) -> str:
 
 
 _TAG_RE = re.compile(r"<[^<>]{1,40}>")
+_TAG_MAX = 42                                   # "<" + the longest tag _TAG_RE drops + ">"
 _MARKUP_HINTS = ("<tool_call", "<function", "<arg_key", "<arg_value", "<|", "```", "{\"name\":")
+_MARKUP_START = re.compile(r"[<`{]")            # where a hint or a tag can begin
 
 
-def _clean_model_text(text: str) -> str:
-    """Model output fit to speak: no tool-call markup, tags or code; empty when it was only that."""
-    if any(h in text for h in _MARKUP_HINTS):
-        return ""
-    cleaned = _TAG_RE.sub("", text).replace("*", "")
-    return cleaned if cleaned.strip() else ""
+def _speakable(text: str) -> str:
+    """``text`` without emoji or markdown emphasis, which the voice would read out or stumble on."""
+    return EMOJI.sub("", text).replace("*", "")
+
+
+def _is_open_tag(rest: str) -> bool:
+    """``rest`` (starting at "<") could still be a tag such as "<b>" once more text arrives."""
+    return (rest[:1] == "<" and len(rest) <= _TAG_MAX and ">" not in rest and "<" not in rest[1:]
+            and (len(rest) == 1 or rest[1].isalpha() or rest[1] in "/!_"))
+
+
+def _release_prose(text: str) -> tuple[str, str, bool]:
+    """``text`` split into what can be spoken now, what has to wait, and whether tool markup began.
+
+    Markup can start anywhere in a reply ("Sure, let me check.\\n<tool_call>lookup_clinic_info\\n
+    <arg_key>query..."), split over tokens ("<", "tool", "_call", ">"). Prose flows straight through;
+    from a "<", "`" or "{" on, text waits only until it is clearly not markup. A tag ("<b>") is dropped
+    and the text around it spoken; once markup begins, nothing after it is.
+    """
+    out, i = [], 0
+    while (m := _MARKUP_START.search(text, i)) is not None:
+        out.append(text[i:m.start()])
+        rest = text[m.start():]
+        if rest.startswith(_MARKUP_HINTS):
+            return _speakable("".join(out)), "", True
+        tag = _TAG_RE.match(rest)
+        if tag:
+            i = m.start() + tag.end()
+            continue
+        if any(h.startswith(rest) for h in _MARKUP_HINTS) or _is_open_tag(rest):
+            return _speakable("".join(out)), rest, False
+        out.append(rest[0])
+        i = m.start() + 1
+    out.append(text[i:])
+    return _speakable("".join(out)), "", False
 
 
 async def _spoken_model_stream(stream, fallback: str, hold_chars: int = 16):
@@ -626,49 +815,266 @@ async def _spoken_model_stream(stream, fallback: str, hold_chars: int = 16):
 
     sarvam-105b sometimes answers with ``<tool_call>lookup_clinic_info...`` even when no tools are
     offered; read out loud that is nonsense. The first ``hold_chars`` are inspected before anything
-    reaches the voice; markup or an empty answer becomes ``fallback``.
+    reaches the voice; markup before anything speakable, or an empty answer, becomes ``fallback``.
+    Markup that starts later ("Sure, let me check that for you.\\n<tool_call>...", 2026-09-05) ends
+    the reply where it begins: checked one chunk at a time, token-split markup was read out whole and
+    whole-tag chunks still left the tool's name and arguments - the caller's name among them - to be
+    spoken.
     """
     held: list[str] = []
-    passed = False
+    holding = True        # still inside the first ``hold_chars``
+    waiting = ""          # a possible start of markup, spoken once it proves to be prose
+    said = False          # something speakable has been yielded
+    markup = False
     async for chunk in stream:
-        text = _chunk_text(chunk)
-        if passed:
-            cleaned = _clean_model_text(text) if "<" in text else text
-            if cleaned:
-                yield cleaned
+        held.append(_chunk_text(chunk))
+        text = "".join(held)
+        if holding and len(text) < hold_chars and "\n" not in text.strip():
             continue
-        held.append(text)
-        joined = "".join(held)
-        if len(joined) >= hold_chars or "\n" in joined.strip():
-            cleaned = _clean_model_text(joined)
-            if not cleaned:
-                yield fallback
-                return
-            passed = True
-            yield cleaned
-    if not passed:
-        cleaned = _clean_model_text("".join(held))
-        yield cleaned or fallback
+        holding, held = False, []
+        spoken, waiting, markup = _release_prose(waiting + text)
+        if spoken.strip() or (said and spoken):     # nothing blank before the first words
+            said = True
+            yield spoken
+        if markup:
+            print("[reply] tool markup in the model's reply: nothing after it is spoken")
+            break
+    if held and not markup:                         # a reply shorter than the hold
+        spoken = _release_prose("".join(held))[0]
+        if spoken.strip():
+            said = True
+            yield spoken
+    if not said:
+        yield fallback
 
 
-async def _drop_trailing_closer(stream):
-    """Swallow a stock "is there anything else?" when it is the last thing the model says.
+# Where a sentence ends: . ! ? or the danda, followed by a space - but not "Rs. 500" or "Dr. Rao".
+_SENTENCE_CUT = re.compile(r"[.!?\u0964]+\s+")
+# Titles and units a name or a number follows: their period never ends a sentence ("Dr. Rao",
+# "Prof. Rao", "डॉ. शर्मा", "డా. రావు", "Pvt. Ltd."). Unlisted, "డా." was a sentence of its own and the
+# three-sentence cap stopped the reply on it: "... డాక్టర్లు ఉన్నారు. డా." (review, 2026-09-25).
+_TITLE_END = re.compile(
+    r"(?:^|\s)(?:rs|dr|mr|mrs|ms|st|sr|jr|vs|e\.g|i\.e|prof|dept|pvt|sq|डॉ|श्री|శ్రీ|డా)\.$", re.IGNORECASE)
+# Abbreviations that also end sentences: a sentence ends at one only when the next word starts with a
+# capital. Never ending there kept "We are open from 10 a.m. to 7 p.m. Is there anything else I can
+# help you with?" and "... dining tables etc. Would you like more details?" whole, closer and all;
+# "10 a.m. on Monday", "Room No. 5", "7 ft. wide" and Hindi or Telugu after "a.m." (no capitals)
+# stay one sentence.
+_ENDABLE_END = re.compile(r"(?:^|\s)(?:no|approx|etc|a\.m|p\.m|ft|kg|hrs|ltd)\.$", re.IGNORECASE)
+# A model reply is cut after this many sentences: "at most two short sentences" is only a request to
+# the model, and 9-12 s answers (45747a) were talked over by the caller half the time.
+MAX_REPLY_SENTENCES = int(os.environ.get("VOICEOPS_MAX_REPLY_SENTENCES", "3"))
+# A piece of one or two words this short is not counted as a sentence: it is an abbreviation nobody
+# listed ("Mt. Abu") or "Sure.", and spending the cap on it cut off the sentence it belongs to.
+_FRAGMENT_WORDS, _FRAGMENT_WORD_CHARS = 2, 6
+# How a stock closer can open (closers.py anchors every pattern at the start of the sentence) ...
+_CLOSER_OPENERS = frozenset(("is", "was", "can", "may", "shall", "would", "could", "do", "anything", "something",
+                             "let", "क्या", "कुछ", "మీకు", "ఇంకేమైనా"))
+# ... and the words a details offer is made of, found within its first few words: "Would you like
+# more details?", "So, do you want to know more?", "और जानकारी चाहिए?", "ఇంకా వివరాలు కావాలా?".
+# "zyaada" is written without the nukta, with it as its own mark, and precomposed.
+_ZYAADA = "ज्यादा"
+_OFFER_WORDS = frozenset((
+    "would", "do", "want", "need", "shall", "should", "interested", "more", "further", "additional", "if",
+    "क्या", "और", "पूरी", _ZYAADA, _ZYAADA.replace("ज", "ज\N{DEVANAGARI SIGN NUKTA}"),
+    _ZYAADA.replace("ज", "\N{DEVANAGARI LETTER ZA}"),
+    "మీకు", "ఇంకా", "మరిన్ని", "ఇంకేమైనా", "మరేమైనా", "పూర్తి", "ఎక్కువ", "వేరే"))
+_OPENING_WORDS = 3
+_WORD_EDGE = " \t\r\n.,;:!?\"'()*-\u2013\u2014\u0964"
+
+
+def _split_sentences(text: str) -> list[str]:
+    """``text`` cut into sentences, each with its trailing space; the last may be unfinished."""
+    out, start = [], 0
+    for m in _SENTENCE_CUT.finditer(text):
+        before, after = text[start:m.start() + 1], text[m.end():m.end() + 1]
+        if after.isdigit() or _TITLE_END.search(before) or (_ENDABLE_END.search(before) and not after.isupper()):
+            continue
+        out.append(text[start:m.end()])
+        start = m.end()
+    if start < len(text):
+        out.append(text[start:])
+    return out
+
+
+def _is_fragment(piece: str) -> bool:
+    """One or two short words ending in a period, a danda or "!": not a sentence of the reply for the
+    cap's count. The Hindi "जी।" counted when "Sure." did not, so Hindi replies lost the question the
+    English ones kept."""
+    words = piece.split()
+    return (piece.rstrip().endswith((".", "!", "\u0964")) and len(words) <= _FRAGMENT_WORDS
+            and all(len(w) <= _FRAGMENT_WORD_CHARS for w in words))
+
+
+# Where a closing formula can be spliced onto an answer: ", would you like more details?", " - anything
+# else?", a new line, or a sentence end with no space after it ("...खुली है।क्या आप और जानकारी चाहते हैं?").
+_CLAUSE_CUT = re.compile(r"[,;:]\s+|\s+[-\u2013\u2014]+\s+|[\u2013\u2014]|\s*\n\s*|[.!?\u0964](?=[^\s\d.!?\u0964,])")
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+
+def _is_closing(sentence: str) -> bool:
+    return is_stock_closer(sentence) or AQ.is_details_offer(sentence)
+
+
+def _carries_content(clause: str) -> bool:
+    """Whether ``clause`` tells the caller something: a figure or a word beyond filler ("Sure", "Yes, so")."""
+    return (bool(re.search(r"\d", clause)) or bool(AQ.words(clause))) and not _is_closing(clause + "?")
+
+
+def _as_statement(clause: str) -> str:
+    clause = clause.rstrip(" ,;:-\u2013\u2014\n")
+    if clause.endswith((".", "!", "?", "\u0964")):
+        return clause
+    return clause + ("\u0964" if _DEVANAGARI.search(clause) else ".")
+
+
+def _split_closing(sentence: str) -> tuple[str, str]:
+    """``sentence`` as (what the caller hears, the closing formula dropped from it); ("", sentence)
+    when it is only the formula and (sentence, "") when it has none.
+
+    A details offer is often spliced onto the answer itself: "If you are above 60, the premium is
+    about 30 percent higher, would you like more details?" was dropped whole and the caller heard
+    only "Yes." (review, 2026-09-25). Only the formula after the last clause boundary goes; the
+    whole sentence goes only when nothing before the formula carries content.
+    """
+    for cut in reversed(list(_CLAUSE_CUT.finditer(sentence))):
+        tail = sentence[cut.end():].strip()
+        if tail and _is_closing(tail):
+            head = sentence[:cut.end()]
+            if _carries_content(head):
+                return _as_statement(head), tail
+            break
+    return ("", sentence) if _is_closing(sentence) else (sentence, "")
+
+
+def _may_be_closer(opening: str) -> bool:
+    """Whether a sentence that starts with ``opening`` could still be a stock closer or a details
+    offer. Decided on its first three finished words; until there are three, it could."""
+    words = opening.split()
+    if not opening[-1:].isspace():
+        words = words[:-1]                      # the last word may be unfinished ("Wou")
+    head = [w.strip(_WORD_EDGE).casefold() for w in words[:_OPENING_WORDS]]
+    if len(head) < _OPENING_WORDS:
+        return True
+    return head[0] in _CLOSER_OPENERS or any(w in _OFFER_WORDS for w in head)
+
+
+async def _drop_trailing_closer(stream, dropped: list | None = None, *, max_sentences: int = MAX_REPLY_SENTENCES):
+    """Swallow a stock "is there anything else?" or "want more details?" when it is the last thing the
+    model says, and stop after ``max_sentences`` sentences.
 
     Asked once it is courteous; asked after every single answer it is the tell that a machine is
-    talking, and the prompt alone does not reliably stop it. Only a closer at the very end is
-    dropped - the same words matter when the agent genuinely needs the caller to choose - so a
-    candidate chunk is held until the stream proves it was the end.
+    talking, and the prompt alone does not reliably stop it. "Do you want more details?" is worse:
+    it offers information the model did not have ("we have travel insurance - want more details?",
+    twice, 2026-09-25), where the engine's honest hand-off should follow instead. Only the final
+    sentence is judged, so a question the agent genuinely needs answered survives.
+
+    The first sentence streams straight through. Each later one is released once the next begins,
+    so the last can be judged whole - the old check looked at token-sized chunks one at a time and
+    never recognised a closer at all. The sentence after the first streams as soon as its first
+    three words show it cannot be a closer: the voice's tokenizer hands a sentence to the
+    synthesiser only once text follows it, so holding the second one back held the first audio until
+    the model had finished (+0.5-0.7 s, measured with a paced token stream). What is dropped - the
+    closing sentence, or only the formula spliced onto the answer's last clause - is appended to
+    ``dropped`` for the engine's follow-up.
     """
-    held: str | None = None
+    dropped = dropped if dropped is not None else []
+    first_open = True     # still streaming the first sentence live
+    seen = ""             # everything received, for finding the first sentence's end
+    held = ""             # text after the first sentence, from the start of the unfinished one
+    live = 0              # characters of ``held`` already released (the second sentence, proved safe)
+    second = False        # the unfinished sentence is the one after the first
+    released = 0
+    cut = False           # the sentence cap withheld something
+    question = ""         # the last question the cap withheld that the caller has to answer
     async for chunk in stream:
-        if held is not None:
-            yield held
-            held = None
         text = _chunk_text(chunk)
-        if text.strip() and is_stock_closer(text):
-            held = chunk
+        if not text:
             continue
-        yield chunk
+        if first_open:
+            seen += text
+            parts = _split_sentences(seen)
+            if len(parts) <= 1 or not parts[0].strip():
+                yield text
+                continue
+            first = parts[0]
+            already = len(seen) - len(text)       # characters of the first sentence yielded before
+            if len(first) > already:
+                yield first[already:]
+            released, first_open, second = int(not _is_fragment(first)), False, True
+            held = seen[len(first):]
+        else:
+            held += text
+        parts = _split_sentences(held)
+        # Everything but the last piece is followed by more text: not the final sentence.
+        for piece in parts[:-1]:
+            if released >= max_sentences:
+                cut = True
+                question = piece if _asks_the_caller(piece) else question
+            elif piece[live:]:
+                yield piece[live:]
+            live, second = 0, False
+            released += int(not _is_fragment(piece))
+        held = parts[-1] if parts else ""
+        if second and held[live:] and released < max_sentences and not _may_be_closer(held):
+            yield held[live:]
+            live = len(held)
+    final = held.strip()
+    say, closer, cut_last = ("", "", False) if first_open or not final else _last_sentence(
+        final, held[live:], judged=not live, room=released < max_sentences)
+    if closer:
+        dropped.append(closer)
+    if say or question:
+        # The cap never cuts the question the caller has to answer; the sentences before it go instead.
+        yield say or question
+    if cut or cut_last:
+        print(f"[reply] cut after {max_sentences} sentences")
+
+
+def _asks_the_caller(sentence: str) -> bool:
+    """A question that is not a closing formula: the caller's next line is its answer."""
+    text = undecorated(sentence)
+    return text.endswith(("?", "\uff1f")) and not _is_closing(text)
+
+
+def _last_sentence(final: str, unreleased: str, *, judged: bool, room: bool) -> tuple[str, str, bool]:
+    """The reply's last sentence: (what of it to say, the closing formula dropped, whether the cap cut it).
+
+    ``judged``: none of it has been released, so a closer can still be dropped. ``room``: the sentence
+    cap has room for it. A question the caller has to answer ("which plan would you like?") is said
+    even past the cap - cut, the engine put its callback offer in its place (review, 2026-09-25).
+    """
+    kept, closer = _split_closing(undecorated(final)) if judged else (final, "")
+    if closer:
+        return (kept, closer, False) if room else ("", closer, bool(kept))
+    if room or _asks_the_caller(final):
+        return unreleased, "", False
+    return "", "", True
+
+
+async def _await_late_words(late: asyncio.Event, speaking, *, listen_s: float = HANGUP_LISTEN_S,
+                            grace_s: float = HANGUP_COMMIT_GRACE_S, max_s: float = HANGUP_MAX_LISTEN_S,
+                            poll_s: float = _HANGUP_POLL_S) -> str:
+    """Wait for what the caller is saying over the goodbye to be heard; why it stopped: "heard" (their
+    turn confirmed the goodbye), "quiet" or "cap".
+
+    A fixed ``listen_s`` closed the room on a caller still mid-sentence when it ran out: their turn
+    commits only after they stop, so ``speaking()`` keeps the wait open, up to ``max_s``.
+    """
+    start = last_voice = time.monotonic()
+    while not late.is_set():
+        now = time.monotonic()
+        if speaking():
+            last_voice = now
+        if now - start >= max_s:
+            return "cap"
+        if now - start >= listen_s and now - last_voice >= grace_s:
+            return "quiet"
+        try:
+            await asyncio.wait_for(late.wait(), timeout=poll_s)
+        except TimeoutError:
+            pass
+    return "heard"
 
 
 def _wall() -> str:
@@ -805,6 +1211,13 @@ async def entrypoint(ctx: JobContext) -> None:
         sample_rate = int(voice.get("sample_rate", SARVAM_TTS_SAMPLE_RATE))
     except (TypeError, ValueError):
         sample_rate = SARVAM_TTS_SAMPLE_RATE
+    # The plugin refuses these outside its ranges, and a refused value ends the call before its first
+    # word. A hand-edited config gets the nearest value that works instead.
+    pace = min(3.0, max(0.3, pace))
+    temperature = min(2.0, max(0.01, temperature))
+    pitch = min(0.75, max(-0.75, pitch))
+    if sample_rate not in _TTS_SAMPLE_RATES:
+        sample_rate = SARVAM_TTS_SAMPLE_RATE
     endpointing_cfg = voice.get("endpointing") if isinstance(voice.get("endpointing"), dict) else {}
     try:
         base_endpointing = float(endpointing_cfg.get("delay_ms", 0)) / 1000 or \
@@ -875,7 +1288,7 @@ async def entrypoint(ctx: JobContext) -> None:
     except Exception:  # noqa: BLE001
         vad = None
     if vad is None:
-        vad = silero.VAD.load(min_silence_duration=VAD_MIN_SILENCE)
+        vad = _shared_vad()
     try:
         speech_cache = ctx.proc.userdata.get("speech_cache") or _get_speech_cache()
     except Exception:  # noqa: BLE001
@@ -889,7 +1302,8 @@ async def entrypoint(ctx: JobContext) -> None:
             temperature=temperature,
             pace=pace,
             pitch=pitch,
-            speech_sample_rate=sample_rate,
+            speech_sample_rate=TTS_STREAM_SAMPLE_RATE if TTS_CODEC == "linear16" else sample_rate,
+            output_audio_codec=TTS_CODEC,
             min_buffer_size=TTS_MIN_BUFFER,
             api_key=SARVAM_API_KEY,
         )
@@ -897,6 +1311,8 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         tts = _make_tts(speaker)
     except ValueError as err:
+        if "speaker" not in str(err).lower():
+            raise
         # A misconfigured voice must never crash a live call: fall back to a valid speaker.
         print(f"[config] speaker {speaker!r} rejected ({err}); using {SAFE_SPEAKER!r}")
         speaker = SAFE_SPEAKER
@@ -921,13 +1337,25 @@ async def entrypoint(ctx: JobContext) -> None:
     def _make_llm(model, base_url, api_key):
         return openai.LLM(model=model, api_key=api_key, base_url=base_url, max_completion_tokens=max_tokens)
 
-    primary_llm = _make_llm(llm_model, SARVAM_LLM_BASE_URL, LLM_API_KEY)
+    # Built in threads: each client loads a CA bundle into a new SSL context (0.2-0.35 s here), and
+    # on the loop that held the greeting and the caller's first audio for up to 0.7 s.
     if LLM_FALLBACK_MODEL:
-        second_llm = _make_llm(LLM_FALLBACK_MODEL, LLM_FALLBACK_BASE_URL, LLM_FALLBACK_API_KEY)
+        second_args = (LLM_FALLBACK_MODEL, LLM_FALLBACK_BASE_URL, LLM_FALLBACK_API_KEY)
     else:
         # Same model on a fresh client: a stalled request is retried instead of waited out.
-        second_llm = _make_llm(llm_model, SARVAM_LLM_BASE_URL, LLM_API_KEY)
+        second_args = (llm_model, SARVAM_LLM_BASE_URL, LLM_API_KEY)
+    primary_llm, second_llm = await asyncio.gather(
+        asyncio.to_thread(_make_llm, llm_model, SARVAM_LLM_BASE_URL, LLM_API_KEY),
+        asyncio.to_thread(_make_llm, *second_args))
     llm_engine = lk_llm.FallbackAdapter([primary_llm, second_llm], attempt_timeout=LLM_ATTEMPT_TIMEOUT_S)
+    # When both fail the adapter reports only "all LLMs failed", and a refused key or an unpaid account
+    # read as "the model stopped responding". Keep the provider's own error to report instead.
+    inner_llm_error: dict = {}
+    for _model in (primary_llm, second_llm):
+        try:
+            _model.on("error", lambda e: inner_llm_error.update(err=getattr(e, "error", e)))
+        except Exception:  # noqa: BLE001 - reporting only
+            pass
     _engine_ref: dict = {}   # filled once the engine exists; read by the turn detector
 
     def _awaiting() -> str | None:
@@ -1021,12 +1449,17 @@ async def entrypoint(ctx: JobContext) -> None:
     # and the demo page thanks them for trying.
     failure: dict = {}
 
+    def _real_error(err):
+        if str(getattr(err, "type", "") or "") == "llm_error" and inner_llm_error.get("err") is not None:
+            return inner_llm_error["err"]
+        return err
+
     @session.on("close")
     def _on_close(evt):
         err = getattr(evt, "error", None)
         if err is None:
             return
-        failure.update(classify_session_error(err))
+        failure.update(classify_session_error(_real_error(err)))
         print(f"[turn] {_wall()} call failed: {failure.get('code')} - {failure.get('detail', '')[:120]}")
 
     # A synthesiser that has stopped producing audio does not close the session: LiveKit treats it
@@ -1041,6 +1474,10 @@ async def entrypoint(ctx: JobContext) -> None:
         source = type(getattr(evt, "source", None)).__name__.lower()
         kind = str(getattr(getattr(evt, "error", None), "type", "") or "")
         if "tts" not in source and kind != "tts_error":
+            return
+        if getattr(getattr(evt, "error", None), "recoverable", False):
+            # LiveKit is retrying this one (a pooled websocket that went stale is routine); only a
+            # turn that finally produced nothing counts. Two retried blips used to end a good call.
             return
         silent_turns["count"] += 1
         print(f"[turn] {_wall()} synthesis failed ({silent_turns['count']}/{MAX_SILENT_TURNS})")
@@ -1083,6 +1520,10 @@ async def entrypoint(ctx: JobContext) -> None:
         # Silero heard the caller start/stop. The wall-clock lets a probe measure inbound audio
         # lag; on stop, ask for the transcript now rather than when Sarvam notices.
         _publish_async(publisher, ev("turn.metrics", {"kind": "vad", "state": evt.new_state, "wall": evt.created_at}))
+        if evt.new_state in ("speaking", "listening"):
+            _current["caller_speaking"] = evt.new_state == "speaking"   # the hang-up waits on it
+            if evt.new_state == "speaking":
+                _current["caller_spoke_at"] = time.monotonic()
         if evt.new_state == "listening" and evt.old_state == "speaking":
             _publish_turn(tracker.caller_stopped(evt.created_at))
             flushed = stt_engine.flush_live() if STT_FLUSH_ON_VAD else False
@@ -1106,6 +1547,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 pass
         # "speaking" = the first audio frame of the reply is being played out.
         if evt.new_state == "speaking":
+            silent_turns["count"] = 0          # consecutive silent turns, as LiveKit counts its own
             tracker.agent_speaking(evt.created_at)
             playout_done.clear()
             _current["agent_speaking"] = True
@@ -1196,7 +1638,7 @@ async def entrypoint(ctx: JobContext) -> None:
         t0 = time.perf_counter()
         counters["knowledge"] += 1
         try:
-            chunks = await asyncio.to_thread(rag_client.search, question, top_k=KNOWLEDGE_TOP_K)
+            chunks = await asyncio.to_thread(rag_client.search, question, top_k=KNOWLEDGE_TOP_K + 1)
         except Exception:  # noqa: BLE001
             _tool_timing("knowledge_search", t0, error=True)
             return []
@@ -1205,7 +1647,7 @@ async def entrypoint(ctx: JobContext) -> None:
             return []
         # A passage can now be a whole short policy (retrieve's whole_rules); cutting it at 600
         # characters would drop exactly the exception it was widened to include.
-        return [str(c)[:G.MAX_PASSAGE_CHARS] for c in chunks]
+        return [c[:G.MAX_PASSAGE_CHARS] for c in G.distinct_passages(chunks, KNOWLEDGE_TOP_K)]
 
     # What the receptionist knows about the business, ready before the first turn: the agent's
     # workflow (services, facts, profile text) plus what the knowledge base says about the clinic.
@@ -1216,7 +1658,7 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:  # noqa: BLE001 - the profile is a nicety at this point
             about = []
     workflow.profile = _build_profile(business_name, list(workflow.services or []), dict(workflow.facts or {}),
-                                      [str(a)[:500] for a in about], extra=workflow.profile)
+                                      [a[:500] for a in G.distinct_passages(about, 3)], extra=workflow.profile)
     print(f"[config] profile ({len(workflow.profile)} chars): {workflow.profile[:160]}")
 
     today = datetime.date.today()
@@ -1226,6 +1668,7 @@ async def entrypoint(ctx: JobContext) -> None:
     engine = ConversationEngine(workflow, language=greeting_language, today=today, run_tool=run_tool,
                                 search=search_knowledge, ack_after_ms=ACK_AFTER_MS)
     _engine_ref["engine"] = engine
+    engine.business_name = business_name
     customer: dict = {}
     if customer_task is not None:
         try:
@@ -1239,18 +1682,38 @@ async def entrypoint(ctx: JobContext) -> None:
         instructions += " Known about this caller: " + " ".join(facts)
 
     async def _hang_up_after_playout(max_wait: float = 12.0):
-        """Close the room once the goodbye has actually been heard (speaking -> listening)."""
+        """Close the room once the goodbye has actually been heard (speaking -> listening) - and not on
+        a caller still talking: the room closed on "ఎందుకండీ మాట్లాడుతున్నా అంటే" (aa4ac3) and on
+        "Cheppina team" (21fd9a). What they say is heard first; a goodbye or thanks confirms the
+        hang-up, anything else reopens the call (llm_node cancels this task).
+
+        The late-turn signal exists from the moment the goodbye is decided (llm_node makes it with
+        this task): made only after playout, a "bye" whose turn committed while the goodbye was still
+        draining found nothing to mark, and the call sat in silence for the whole listen window."""
+        since = time.monotonic()
+        late = _current.get("late_turn") or asyncio.Event()
         playout_done.clear()
         try:
             await asyncio.wait_for(playout_done.wait(), timeout=max_wait)
         except TimeoutError:
             pass
         await asyncio.sleep(0.6)  # let the last audio frames drain to the caller
-        print(f"[turn] {_wall()} hanging up (engine end_call)")
+        why = "end_call"
+        if not late.is_set() and (_current.get("caller_speaking") or _current.get("caller_spoke_at", 0.0) >= since):
+            print(f"[turn] {_wall()} caller talking over the goodbye; waiting for their words")
+            why = await _await_late_words(late, lambda: bool(_current.get("caller_speaking")))
+        print(f"[turn] {_wall()} hanging up (engine end_call, {why})")
         try:
             await ctx.delete_room()
         except Exception:  # noqa: BLE001
             pass
+
+    def _cancel_hangup() -> None:
+        """The goodbye was not the end after all: the pending hang-up and its late-turn signal go."""
+        hangup = _current.pop("hangup", None)
+        _current.pop("late_turn", None)
+        if hangup is not None and not hangup.done():
+            hangup.cancel()
 
     def _apply_endpointing():
         """Relax endpointing while a phone number is being dictated; restore afterwards."""
@@ -1264,7 +1727,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 pass
 
     def _bounded_context(chat_ctx, decision) -> lk_llm.ChatContext:
-        """System text + clinic profile + task state (+ passages) + the last turns, never the whole transcript."""
+        """System text + business profile + task state (+ passages) + the recent turns, never the whole call."""
         lang_name = {"en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu"}.get(engine.language, "English")
         system = instructions
         if workflow.profile:
@@ -1289,12 +1752,30 @@ async def entrypoint(ctx: JobContext) -> None:
                    "answer: a receptionist does not close every reply with \"is there anything "
                    "else\" - ask a follow-up question only when you need something from the caller "
                    "to continue.")
+        if decision.offer_after:
+            # The engine offers the next step after this answer; a question from the model would
+            # take its place (every reply in 45747a ended on the model's own intake question).
+            system += (" The caller wants this. In one or two short sentences say how the business helps "
+                       "with it, then stop - do not ask the caller anything; the receptionist offers the "
+                       "next step.")
+        if decision.directive:
+            system += " " + decision.directive
         ctx_out = lk_llm.ChatContext.empty()
         ctx_out.add_message(role="system", content=system)
         turns = [it for it in (getattr(chat_ctx, "items", []) or [])
-                 if getattr(it, "role", None) in ("user", "assistant") and getattr(it, "text_content", None)]
+                 if getattr(it, "role", None) in ("user", "assistant") and getattr(it, "text_content", None)
+                 and not (getattr(it, "role", None) == "assistant" and getattr(it, "interrupted", False)
+                          and len(it.text_content.split()) <= 3)]
         counters["llm_prompt_chars"] += len(system)
-        for it in turns[-5:]:
+        # The recent call by size, not by count: five messages was about two exchanges, and the model
+        # asked the caller's graduation year again after they had given it (45747a).
+        recent, size = [], 0
+        for it in reversed(turns):
+            if len(recent) >= CONTEXT_MAX_MESSAGES or (recent and size + len(it.text_content) > CONTEXT_MAX_CHARS):
+                break
+            recent.append(it)
+            size += len(it.text_content)
+        for it in reversed(recent):
             ctx_out.add_message(role=it.role, content=it.text_content)
             counters["llm_prompt_chars"] += len(it.text_content)
         return ctx_out
@@ -1311,6 +1792,13 @@ async def entrypoint(ctx: JobContext) -> None:
     def _cache_key_delivery() -> dict:
         return {"pace": pace, "temperature": temperature, "pitch": pitch}
 
+    def _personal(line: str) -> bool:
+        """A line carrying this caller's number, name or a long digit run: never stored on disk."""
+        if re.search(r"\d{4}|\d{3}\s\d{2}", line):
+            return True
+        name = str(engine.state.slots.get("customer_name") or engine.customer.get("customer_name") or "")
+        return bool(name) and name.lower() in line.lower()
+
     def _plan_cached_speech(line: str) -> None:
         """Look this line up before it is spoken; remember it for next time if it is new."""
         if not OPENING_CACHE or not line.strip():
@@ -1319,15 +1807,15 @@ async def entrypoint(ctx: JobContext) -> None:
         if hit is not None:
             speech_plan["expect"], speech_plan["frames"] = line, hit
             return
-        # Not seen before: synthesise it into the cache off the hot path, so the next caller who
-        # hears this line hears it instantly and free.
+        if _personal(line) or not speech_cache.seen_before(
+                line, _current["voice_lang"], speaker, **_cache_key_delivery()):
+            return          # one caller's details, or not heard twice yet: not worth storing
+        # Said before and not stored yet: synthesise it into the cache off the hot path, so the
+        # next caller who hears this line hears it instantly and free.
         threading.Thread(
             target=speech_cache.synthesize,
             args=(line, _current["voice_lang"], speaker),
             kwargs=_cache_key_delivery(), daemon=True).start()
-
-    async def _one_shot(text: str):
-        yield text
 
     class Receptionist(Agent):
         """The engine speaks first; the model is consulted only when the engine defers to it."""
@@ -1336,28 +1824,32 @@ async def entrypoint(ctx: JobContext) -> None:
             super().__init__(instructions=instructions, tools=[])
 
         async def tts_node(self, text, model_settings):
-            """Play a cached recording when this exact line was planned, else synthesise."""
+            """Play a cached recording when this exact line was planned, else synthesise.
+
+            The cached line and whatever follows it (a tool's result after "let me check") stay one
+            segment: the recording plays at once while the rest is synthesised alongside. Two
+            segments made LiveKit hold the second one's audio until the first had played, then push
+            the backlog in one burst - the same hole in the voice as an unpaced recording.
+            """
             expect, frames = speech_plan["expect"], speech_plan["frames"]
             speech_plan["expect"] = speech_plan["frames"] = None
             if expect is None:
                 async for frame in Agent.default.tts_node(self, text, model_settings):
                     yield frame
                 return
-            collected = []
-            async for chunk in text:
-                collected.append(chunk)
-            said = " ".join("".join(collected).split())
-            if said != expect:
-                # Not what was planned - a second clause arrived, or the engine changed its mind.
-                # Saying the cached line here would be saying the wrong thing, so synthesise.
-                async for frame in Agent.default.tts_node(self, _one_shot(said), model_settings):
+
+            async def _synthesise(text_stream):
+                async for frame in Agent.default.tts_node(self, text_stream, model_settings):
                     yield frame
-                return
-            counters["speech_cache_hits"] += 1
-            # The caller hears this now; the synthesised segment after it must not be timed as the
-            # reply's first audio (it made the fastest replies look like the slowest).
-            tracker.agent_first_audio(time.time())
-            async for frame in frames_from_pcm(*frames):
+
+            def _on_hit() -> None:
+                counters["speech_cache_hits"] += 1
+                # The caller hears this now; audio synthesised after it must not be timed as the
+                # reply's first audio (it made the fastest replies look like the slowest).
+                tracker.agent_first_audio(time.time())
+
+            async for frame in cached_then_synthesised(expect, frames_from_pcm(*frames), text, _synthesise,
+                                                       on_hit=_on_hit):
                 yield frame
 
         async def llm_node(self, chat_ctx, tools, model_settings):
@@ -1370,12 +1862,9 @@ async def entrypoint(ctx: JobContext) -> None:
             unheard = _unheard_user_texts(chat_ctx)
             pending = _merge_plan(unheard, _merge["base"])
             now = time.monotonic()
-            if (len(pending) >= 2 and _merge["snap"] is not None and not _merge["wrote"]
-                    and len(pending) <= MERGE_MAX_MESSAGES and now - _merge["since"] <= MERGE_MAX_SECONDS):
+            if _can_merge(_merge, pending, now):
                 engine.restore(_merge["snap"])
-                hangup = _current.pop("hangup", None)
-                if hangup is not None and not hangup.done():
-                    hangup.cancel()        # the goodbye was never heard; the call goes on
+                _cancel_hangup()           # the goodbye was never heard; the call goes on
                 text = _dedupe_words(" ".join(pending))
                 print(f"[turn] {_wall()} {len(pending)} fragments heard as one: {text[:80]}")
             else:
@@ -1385,6 +1874,14 @@ async def entrypoint(ctx: JobContext) -> None:
                     engine.note_heard("", interrupted=True, said=_said_text(_current.get("reply_pieces") or []))
                 text = _last_user_text(chat_ctx)
                 _merge.update(snap=engine.snapshot(), wrote=False, since=now, base=len(unheard) - 1)
+            hangup = _current.get("hangup")
+            if hangup is not None and not hangup.done() and engine.state.closed:
+                # Said after a goodbye that played: "okay bye" lets the room close; a question reopens.
+                if engine.reopen(text):
+                    _cancel_hangup()
+                    print(f"[turn] {_wall()} the caller kept talking after the goodbye: the call goes on")
+                elif _current.get("late_turn") is not None:
+                    _current["late_turn"].set()    # heard: the hang-up need not wait any longer
             t0 = time.perf_counter()
             spoken: list[str] = []
             _current["reply_pieces"] = said_pieces = []     # as sent to the voice, for note_heard
@@ -1392,21 +1889,15 @@ async def entrypoint(ctx: JobContext) -> None:
             try:
                 async for piece in engine.turn(text, language=_current.get("stt_lang"), interrupted=barge_in):
                     piece = _spoken_money(piece)
-                    planned = False
                     if not spoken:
                         _reply_voice(piece)
                         # Planned before the first piece is yielded, because synthesis starts as
-                        # soon as it is. If a second clause follows, the text will not match what
-                        # was planned and the node synthesises the whole line instead.
+                        # soon as it is. The voice node plays the recording at once and synthesises
+                        # anything after it in the same segment (a tool's result after "let me check").
                         _plan_cached_speech(" ".join(piece.split()))
-                        planned = speech_plan["expect"] is not None
                     spoken.append(piece)
                     said_pieces.append(piece + " ")
                     yield piece + " "
-                    if planned:
-                        # The cached line is its own segment: it plays at once while the rest (a
-                        # tool's result after "let me check") is synthesised - not after the tool.
-                        yield FlushSentinel()
             except Exception as err:  # noqa: BLE001 - the engine must never end the call
                 print(f"[engine] error: {err!r}")
                 engine.decision.kind = "llm"
@@ -1416,7 +1907,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 said_pieces.append(tail + " ")
                 yield tail + " "
             decision = engine.decision
-            _merge["wrote"] = _merge["wrote"] or any(t in MERGE_BLOCKERS for t in decision.tools_used)
+            _merge["wrote"] = _merge["wrote"] or ran_a_write(decision.tools_used)
             if decision.language:
                 _current["lang"] = decision.language
             router_ms = int((time.perf_counter() - t0) * 1000)
@@ -1429,7 +1920,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 # A statement, never an offer: the follow-up below makes the (counted) offer.
                 fallback = decision.resume_question or P.phrase(
                     engine.language, "no_info_plain" if decision.llm_task == "faq_answer" else "what_else")
-                guarded = _drop_trailing_closer(_spoken_model_stream(stream, fallback))
+                dropped: list[str] = []
+                guarded = _drop_trailing_closer(_spoken_model_stream(stream, fallback), dropped)
                 # No "one moment" filler here: synthesis starts on the model's first sentence anyway,
                 # so a filler held for it never played early - it only put ~0.9 s of "ఒక్క క్షణం" in
                 # front of the answer (and of goodbyes). The engine still acknowledges slow tools.
@@ -1456,7 +1948,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 reply = "".join(collected)
                 if not reply.rstrip().endswith("?"):
                     follow = decision.resume_question or engine.model_follow_up(
-                        reply, offer_after=decision.offer_after)
+                        reply, offer_after=decision.offer_after, dropped=dropped)
                     if follow:
                         yield " " + follow
                         collected.append(" " + follow)
@@ -1465,6 +1957,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 engine.note_spoken("".join(collected))
             _apply_endpointing()
             if decision.end_call:
+                _current["late_turn"] = asyncio.Event()   # before the task runs: any turn from now marks it
                 _current["hangup"] = asyncio.create_task(_hang_up_after_playout())
 
     tool_labels = sorted(set(cfg.get("tool_names") or []) | {"take_message", "transfer_to_human"})
@@ -1506,6 +1999,24 @@ async def entrypoint(ctx: JobContext) -> None:
     )
     _setup("session started")
 
+    async def _watch_loop() -> None:
+        # The audio loop must never stall long enough to empty the room's 200 ms audio queue; when it
+        # does, say so, so a glitch a caller heard can be traced to a cause.
+        while True:
+            began = time.perf_counter()
+            await asyncio.sleep(LOOP_WATCH_S)
+            late_ms = (time.perf_counter() - began - LOOP_WATCH_S) * 1000
+            if late_ms >= LOOP_STALL_MS:
+                state = "speaking" if _current["agent_speaking"] else "listening"
+                print(f"[loop] stalled {late_ms:.0f} ms (agent {state})")
+
+    loop_watch = asyncio.create_task(_watch_loop())
+
+    async def _stop_loop_watch() -> None:
+        loop_watch.cancel()
+
+    ctx.add_shutdown_callback(_stop_loop_watch)
+
     # Compliance: the disclosure is spoken first, in the configured language, followed by the
     # configured greeting. Played from the pre-synthesised cache when available (P0.1).
     opening = opening_line(greeting_language, greeting_text, business_name)
@@ -1522,6 +2033,10 @@ async def entrypoint(ctx: JobContext) -> None:
         else:
             threading.Thread(target=lambda: speech_cache.synthesize(
                 opening, greeting_language, speaker, **delivery), daemon=True).start()
+        apology = VOICE_LOST_MESSAGE.get(greeting_language) or VOICE_LOST_MESSAGE["en-IN"]
+        if speech_cache.get(apology, greeting_language, speaker, **delivery) is None:
+            threading.Thread(target=lambda: speech_cache.get_or_synthesize(
+                apology, greeting_language, speaker, **delivery), daemon=True).start()
     print(f"[turn] {_wall()} opening ({'cached' if frames is not None else 'live tts'}): {opening[:60]}")
     engine.note_spoken(opening, from_model=False)
     if frames is not None:

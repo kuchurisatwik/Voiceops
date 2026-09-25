@@ -8,7 +8,12 @@
 # Both processes run hidden in the background and keep running after this window closes.
 # The worker runs under its supervisor, which restarts it if the network drops mid-demo.
 
-param([ValidateSet("start", "stop", "status", "logs")][string]$Action = "start")
+#   .\demo.ps1 stop -Force   stop now, even with a call in progress
+#
+# Stopping (and restarting) waits for calls in progress, up to 5 minutes: a restart on 2026-09-25 cut
+# into a caller's conversation and LiveKit handed it to the new worker, which greeted them again.
+
+param([ValidateSet("start", "stop", "status", "logs")][string]$Action = "start", [switch]$Force)
 
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
@@ -43,8 +48,30 @@ function Test-Api {
     catch { $false }
 }
 
+function Get-LiveCalls {
+    $py = Join-Path $Api ".venv\Scripts\python.exe"
+    if (-not (Test-Path $py)) { return 0 }
+    try { return [int](& $py (Join-Path $Api "scripts\live_calls.py") 2>$null) } catch { return 0 }
+}
+
+function Wait-LiveCalls([int]$MaxSeconds = 300) {
+    # Never cut into a caller's conversation: let calls in progress finish first (demo calls end
+    # within 5 minutes by design). -Force skips the wait.
+    if ($Force -or -not (Get-Pid "worker")) { return }
+    $waited = 0
+    while ($waited -lt $MaxSeconds) {
+        $live = Get-LiveCalls
+        if ($live -le 0) { return }
+        if ($waited -eq 0) { "  waiting for $live call(s) in progress to finish (up to $MaxSeconds s; -Force to skip)..." }
+        Start-Sleep -Seconds 5
+        $waited += 5
+    }
+    "  calls still in progress after $MaxSeconds s; stopping anyway"
+}
+
 if ($Action -eq "stop") {
     "Stopping VoiceOps..."
+    Wait-LiveCalls
     Stop-Tree "worker"
     Stop-Tree "api"
     return
@@ -64,6 +91,7 @@ if ($Action -eq "status") {
 
 # ---- start ------------------------------------------------------------------------------
 "Starting VoiceOps for a demo..."
+Wait-LiveCalls
 Stop-Tree "worker" | Out-Null
 Stop-Tree "api" | Out-Null
 

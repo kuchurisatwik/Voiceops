@@ -119,7 +119,9 @@ def test_the_follow_up_is_the_counted_offer_after_i_dont_have_that():
     e, _ = insurance()
     say(e, "What is the claim settlement ratio?")
     line = e.model_follow_up("I don't have that detail with me right now.")
-    assert line == P.phrase("en-IN", "offer_callback") and e.state.offers_made == 1
+    # Since 2026-09-25 the hand-off asks for the name straight away (counted like any offer).
+    assert line.startswith(P.phrase("en-IN", "handover_intro_after")) and e.state.offers_made == 1
+    assert e.state.goal == GOAL_LEAD and e.state.awaiting == "customer_name" and e.state.handover_pending
 
 
 # ---- what the caller heard -----------------------------------------------------------------------

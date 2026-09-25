@@ -46,7 +46,7 @@ def test_put_then_get_config_round_trips(client):
 
     body = {
         "prompt": "You are the clinic front desk.",
-        "voice_settings": {"speaker": "meera", "temperature": 0.4, "pace": 1.0,
+        "voice_settings": {"speaker": "kavya", "temperature": 0.4, "pace": 1.0,
                            "pitch": 0, "sample_rate": 24000},
         "model_settings": {"llm_model": "gpt-4o-mini"},
         "tool_names": [],
@@ -191,7 +191,7 @@ def test_internal_runtime_config_returns_saved_config(client):
         f"/v1/agents/{aid}/config",
         json={
             "prompt": "runtime prompt",
-            "voice_settings": {"speaker": "arjun"},
+            "voice_settings": {"speaker": "aditya"},
             "model_settings": {"llm_model": "gpt-4o-mini"},
             "tool_names": ["book_appointment"],
             "knowledge_base_id": None,
@@ -206,7 +206,7 @@ def test_internal_runtime_config_returns_saved_config(client):
     cfg = resp.json()
     assert cfg["agent_id"] == aid
     assert cfg["prompt"] == "runtime prompt"
-    assert cfg["voice_settings"] == {"speaker": "arjun"}
+    assert cfg["voice_settings"] == {"speaker": "aditya"}
     assert cfg["model_settings"] == {"llm_model": "gpt-4o-mini"}
     assert cfg["tool_names"] == ["book_appointment"]
     assert cfg["knowledge_base_id"] is None
@@ -252,3 +252,17 @@ def test_internal_runtime_config_rejects_bad_signature(client):
         headers={"X-Signature": "deadbeef", "X-Timestamp": str(int(_time.time()))},
     )
     assert resp.status_code == 400
+
+
+
+def test_a_voice_the_service_does_not_speak_is_refused(client):
+    """"sophia" was saved, played nothing, and every call to the agent failed on its first word."""
+    from tests.conftest import auth_header, signup
+    a = signup(client, "voice-check@clinic.example.com", "Voice Check")
+    hdr = auth_header(a["access_token"])
+    agent_id = client.post("/v1/agents", json={"name": "Desk", "description": "Reception"}, headers=hdr).json()["id"]
+    for bad in ("sophia", "anushka", 123, ["ritu"]):
+        r = client.put(f"/v1/agents/{agent_id}/config", json={"voice_settings": {"speaker": bad}}, headers=hdr)
+        assert r.status_code == 422, bad
+    ok = client.put(f"/v1/agents/{agent_id}/config", json={"voice_settings": {"speaker": " Ritu "}}, headers=hdr)
+    assert ok.status_code == 200 and ok.json()["voice_settings"]["speaker"] == "ritu"

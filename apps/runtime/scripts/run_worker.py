@@ -55,7 +55,11 @@ def main(argv: list[str]) -> int:
     while not stopping:
         started = time.monotonic()
         print(f"[{_stamp()}] supervisor: starting {' '.join(cmd[1:])}", file=sys.stderr, flush=True)
-        child = subprocess.Popen(cmd, cwd=str(RUNTIME_DIR), stdout=out, stderr=subprocess.STDOUT if out else None)
+        # Above normal priority on Windows: the voice loop is realtime work, and a hidden background
+        # process otherwise gets shorter time slices than the caller's own browser on the same laptop.
+        flags = getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0) if sys.platform == "win32" else 0
+        child = subprocess.Popen(cmd, cwd=str(RUNTIME_DIR), stdout=out, stderr=subprocess.STDOUT if out else None,
+                                 creationflags=flags)
         code = child.wait()
         ran_for = time.monotonic() - started
         if stopping:

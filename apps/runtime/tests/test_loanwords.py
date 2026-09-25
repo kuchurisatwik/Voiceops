@@ -51,7 +51,7 @@ def test_a_question_is_never_taken_as_goodbye(text):
     ("te-IN", "బాయ్"), ("hi-IN", "नो थैंक यू।"),
 ])
 def test_anything_else_answered_in_script_ends_the_call(language, reply):
-    e = make_engine(language=language)
+    e = make_engine(language=language, facts={"hours": "We are open 10 AM to 7 PM."})
     say(e, "what are your timings")
     e.state.awaiting = "anything_else"
     assert say(e, reply) == P.phrase(language, "goodbye") and e.state.closed

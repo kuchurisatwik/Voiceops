@@ -45,6 +45,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
+from voiceops_runtime.conversation import caller_requests as RQ
 from voiceops_runtime.conversation.loanwords import to_english
 
 __all__ = [
@@ -69,12 +70,15 @@ class SlotHit:
     phone_number -> 10 digits; service -> the catalogue entry as given; yes_no ->
     "yes" | "no"; customer_name -> title-cased name; booking_id -> "bkg_<hex>".
     ``raw`` is the substring of the caller's utterance that produced the value.
+    ``introduced`` is True for a name the caller introduced ("my name is", "I am", "मेरा नाम",
+    "నా పేరు"), as opposed to capitalised words or a bare answer, which may be anything.
     """
 
     slot: str
     value: str
     confidence: float
     raw: str
+    introduced: bool = False
 
 
 def _lang(language: str | None) -> str | None:
@@ -556,7 +560,13 @@ _TIME_PATTERNS: list[tuple[re.Pattern[str], float]] = [
     (re.compile(rf"(?<![{_L}])(?:at|around|about|by|ko|ki)\s+{_HOUR}{_NOT_A_DATE}"), 0.7),
     (re.compile(rf"(?<![\d:.]){_HOUR}\s+(?:ko|ki|ku)(?![{_L}])"), 0.7),
 ]
-_BARE_HOUR_RE = re.compile(rf"(?<![\d:./\-])(?P<h>\d{{1,2}})(?:[:.](?P<m>\d{{2}}))?(?![\d:./\-]){_NOT_A_DATE}")
+# "एक बार फिर से बताना" / "ek baar phir se batao" (tell me once more) and "one more time" count times, not
+# hours: at "what time?" the "एक" (one) was booked as 1 PM (review of 2026-09-25).
+_TIMES_WORDS = ("time", "times", "baar", "bar", "बार", "dafa", "dafaa", "दफा", "दफ़ा", "saari", "sarlu", "సారి",
+                "సార్లు")
+_NOT_A_COUNT = rf"(?!\s+(?:more\s+|aur\s+|और\s+)?(?:{_alt(_TIMES_WORDS)})(?![{_L}]))"
+_BARE_HOUR_RE = re.compile(
+    rf"(?<![\d:./\-])(?P<h>\d{{1,2}})(?:[:.](?P<m>\d{{2}}))?(?![\d:./\-]){_NOT_A_DATE}{_NOT_A_COUNT}")
 
 
 def _to_24h(hour: int, minute: int, period: str | None) -> tuple[int, int] | None:
@@ -720,7 +730,241 @@ _CONCEPT_RES = {concept: _phrase_re(phrases) for concept, (phrases, _) in _SERVI
 _GENERIC_SERVICE_WORDS = {
     "dental", "teeth", "tooth", "treatment", "general", "service", "services", "and", "of", "the", "package",
     "procedure", "care", "clinic", "for", "a", "an",
+    # Asking to book names no service: "I want to book an appointment" matched "same-day appointments".
+    "appointment", "appointments", "booking", "bookings", "same-day",
 }
+
+
+# ---- English product names said in Telugu or Hindi script ---------------------------------------------
+# Sarvam writes a Telugu or Hindi caller's English words in their own script: "ట్రావెల్ ఇన్సూరెన్స్",
+# "नॉर्डिक बेड", "కెనడా". The catalogue is English, so none of it matched and every product question at
+# a non-dental business went to free chat (aa4ac3). Both sides are reduced to their consonants - the
+# vowels are where scripts and English spelling disagree - and compared.
+_INDIC_CONSONANT = {
+    "క": "k", "ఖ": "k", "గ": "g", "ఘ": "g", "ఙ": "n", "చ": "c", "ఛ": "c", "జ": "j", "ఝ": "j", "ఞ": "n",
+    "ట": "t", "ఠ": "t", "డ": "d", "ఢ": "d", "ణ": "n", "త": "t", "థ": "t", "ద": "d", "ధ": "d", "న": "n",
+    "ప": "p", "ఫ": "f", "బ": "b", "భ": "b", "మ": "m", "ర": "r", "ఱ": "r", "ల": "l", "ళ": "l", "వ": "v",
+    "శ": "s", "ష": "s", "స": "s", "హ": "h", "ం": "n",
+    "क": "k", "ख": "k", "ग": "g", "घ": "g", "ङ": "n", "च": "c", "छ": "c", "ज": "j", "झ": "j", "ञ": "n",
+    "ट": "t", "ठ": "t", "ड": "d", "ढ": "d", "ण": "n", "त": "t", "थ": "t", "द": "d", "ध": "d", "न": "n",
+    "प": "p", "फ": "f", "ब": "b", "भ": "b", "म": "m", "र": "r", "ल": "l", "ळ": "l", "व": "v", "श": "s",
+    "ष": "s", "स": "s", "ह": "h", "ं": "n", "ँ": "n",
+}
+_INDIC_WORD_RE = re.compile(r"[\u0900-\u097f\u0c00-\u0c7f\u200c\u200d]+")
+# Words every product at a business shares ("health insurance", "motor insurance"): they say nothing
+# about which one was meant.
+GENERIC_PRODUCT_WORDS = _GENERIC_SERVICE_WORDS | {
+    "insurance", "plan", "plans", "policy", "policies", "course", "courses", "coaching", "set", "sets",
+    "model", "package", "packages", "scheme", "loan", "cover",
+}
+# A skeleton this short ("sf" for sofa, "bd" for bed) is shared by many native words ("बाद", after;
+# "साफ", clean): it supports a match and makes one only as the whole of a product's name said with its
+# vowel ("सोफा", "बेड"). One letter may differ only in skeletons this long, never in the first sound, and
+# never where one word is the start of the other: "ఈవెనింగ్" (evening) was booked as teeth whitening,
+# "కాలింగ్" (calling) as cleaning, "ప్రాసెస్" (process) as braces, "डॉक्टर" (doctor) as education loan
+# guidance, "సెలెక్ట్" (select) as course selection, "कस्टमर" (customer) as custom carpentry.
+_SKELETON_MIN = 3
+_SKELETON_FUZZY = 5
+
+
+_VIRAMA = {"్", "्"}
+# "ड़" / "ढ़" are flaps, said like an r: "बड़ा" (big) is b-r, never "bed".
+_NUKTA = "़"
+_FLAPS = {"ड", "ढ"}
+
+
+def _indic_skeleton(word: str) -> str:
+    """Consonants in order; a doubled consonant counts once only when the two are joined (a conjunct,
+    "ప్ప"), so "బ్రష్" (brush, b-r-s) is not "బ్రేసెస్" (braces, b-r-s-s)."""
+    out: list[str] = []
+    joined = False
+    last = ""
+    for ch in unicodedata.normalize("NFD", word):
+        c = _INDIC_CONSONANT.get(ch)
+        if c is not None:
+            if not (joined and out and out[-1] == c):
+                out.append(c)
+            joined = False
+            last = ch
+        elif ch == _NUKTA and last in _FLAPS and out:
+            out[-1] = "r"
+        else:
+            joined = ch in _VIRAMA
+    return "".join(out)
+
+
+def _latin_skeleton(word: str) -> str:
+    """Consonants in order; a double letter counts once only when written together ("wellness" v-l-n-s,
+    but "braces" b-r-s-s). "-tion" / "-sion" is said "shun" ("సెలక్షన్", "कंसल्टेशन"), and a "w" after
+    a vowel is part of it ("interview" n-t-r-v, "ఇంటర్వ్యూ")."""
+    w = re.sub(r"(?<!s)tion|sion", "shn", word.lower())
+    w = re.sub(r"(?<=[aeiou])w(?![aeiou])", "", w)
+    w = w.replace("qu", "kv").replace("ch", "\x01")
+    w = re.sub(r"c(?=[eiy])", "s", w).replace("c", "k").replace("\x01", "c")
+    for a, b in (("ph", "f"), ("th", "t"), ("sh", "s"), ("ck", "k"), ("x", "ks"), ("w", "v"), ("q", "k")):
+        w = w.replace(a, b)
+    w = re.sub(r"(?<=[a-z])h", "", w)
+    w = re.sub(r"([a-z])\1+", r"\1", w)
+    return "".join(ch for ch in w if ch in "bcdfghjklmnprstvz")
+
+
+def _ends_in_consonant(word: str) -> bool:
+    """The English word ends in a consonant sound ("travel", "course" with its silent e)."""
+    w = word.lower()
+    w = w[:-1] if w.endswith("e") and len(w) > 3 else w
+    return bool(w) and w[-1] in "bcdfgjklmnpqrstvxz"
+
+
+def _written_as_loan(token: str) -> bool:
+    """Telugu writes an English final consonant with a virama or a nativised ు ("ట్రావెల్", "మోటారు");
+    a native word ends in a vowel ("తర్వాత", later; "కొనాలి", to buy). Devanagari drops the final
+    halant, so a Hindi token is not held to this."""
+    body = unicodedata.normalize("NFD", token).rstrip("‌‍")
+    if not any("ఀ" <= ch <= "౿" for ch in body):
+        return True
+    return body.endswith(("్", "ు"))
+
+
+def _one_apart(a: str, b: str) -> bool:
+    """At most one letter inserted, deleted or changed."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) <= 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+# Sounds a Telugu or Hindi spelling may give an English letter: "फिजिशियन" (physician) says its s as j.
+_SOUND_CLASSES = (frozenset("sjzc"), frozenset("td"), frozenset("kg"), frozenset("pb"))
+# From this length a skeleton is rarely a native word's: one sound may be swapped for a like one, and the
+# caller's plural "s" added, without its vowel to go by.
+_SURE_SKELETON = 4
+
+
+def _one_close_sound(indic: str, latin: str) -> bool:
+    """Same length, same first and last sound, and one letter inside swapped for a sound like it."""
+    if len(indic) != len(latin) or len(indic) < _SURE_SKELETON or indic[-1] != latin[-1]:
+        return False
+    swaps = [(a, b) for a, b in zip(indic, latin, strict=True) if a != b]
+    return len(swaps) == 1 and any(swaps[0][0] in c and swaps[0][1] in c for c in _SOUND_CLASSES)
+
+
+def _sounds_like(indic: str, latin: str) -> bool:
+    if not indic or not latin:
+        return False
+    if indic == latin:
+        return True
+    if indic[0] != latin[0]:
+        return False
+    return _one_close_sound(indic, latin) or (
+        min(len(indic), len(latin)) >= _SKELETON_FUZZY
+        and not (indic.startswith(latin) or latin.startswith(indic)) and _one_apart(indic, latin))
+
+
+def _singular(word: str) -> str:
+    """"sofas" -> "sofa", "tables" -> "table", "mattresses" -> "mattress": callers name one. Not "braces"
+    ("బ్రేస్" would be "బ్రష్", brush) nor any "-ces" / "-ses" word, whose "e" is part of the plural."""
+    if word.endswith("sses"):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is", "ces", "ses")):
+        return word[:-1]
+    return word
+
+
+# The first vowel, for the two-consonant names ("sofa", "bed"): "सोफा" and "బెడ్" say it, "साफ" (clean),
+# "सफाई" (cleaning) and "बाद" (after) do not.
+_INDIC_VOWEL = {
+    "ా": "a", "ा": "a", "ె": "e", "ే": "e", "े": "e", "ॅ": "e", "ై": "ai", "ै": "ai", "ి": "i", "ీ": "i", "ि": "i",
+    "ी": "i", "ొ": "o", "ో": "o", "ो": "o", "ॉ": "o", "ౌ": "o", "ौ": "o", "ు": "u", "ూ": "u", "ु": "u", "ू": "u",
+}
+_VOWEL_SPELLINGS = {"a": {"a", "e", "ai"}, "e": {"e"}, "i": {"i", "ai"}, "o": {"o"}, "u": {"u", "a"}}
+
+
+_ANUSVARA = {"ం", "ं", "ँ"}
+
+
+def _indic_first_vowel(word: str) -> str | None:
+    seen = False                     # a consonant whose vowel is still to come
+    for ch in unicodedata.normalize("NFD", word):
+        if ch in _VIRAMA:
+            seen = False             # a conjunct: the vowel comes after the next consonant
+        elif ch in _INDIC_VOWEL:
+            if seen:
+                return _INDIC_VOWEL[ch]
+        elif ch in _ANUSVARA or ch in _INDIC_CONSONANT:
+            if seen:
+                return "a"           # the consonant carried the inherent vowel
+            seen = ch not in _ANUSVARA
+    return "a" if seen else None
+
+
+def _same_vowel(raw: str, latin: str) -> bool:
+    m = re.search(r"[bcdfghjklmnpqrstvwxz]+([aeiou])", latin)
+    return m is None or _indic_first_vowel(raw) in _VOWEL_SPELLINGS[m.group(1)]
+
+
+def _said_as(word: str, said: list[tuple[str, str]]) -> tuple[str, str] | None:
+    """(the caller's token, the English form it matched) for a catalogue word said in script, or None."""
+    for form in dict.fromkeys((word, _singular(word))):
+        sk, final = _latin_skeleton(form), _ends_in_consonant(form)
+        for raw, isk in said:
+            if final and not _written_as_loan(raw):
+                continue
+            # The caller's plural of the entry's word ("ఫిల్లింగ్స్" for "tooth filling", "కెనాల్స్" for
+            # "root canal"), with its vowel when the word is short: "मैट्रेस" (mattress) is not "motor"+s.
+            if _sounds_like(isk, sk) or (isk == sk + "s" and (len(sk) >= _SURE_SKELETON or _same_vowel(raw, form))):
+                return raw, form
+    return None
+
+
+def says_catalogue_word(token: str, catalogue: list[str]) -> bool:
+    """A Telugu or Devanagari word that is one of the catalogue's English words ("रूट", "కెనాల్")."""
+    said = [(token, _indic_skeleton(token))]
+    return len(said[0][1]) >= 2 and any(_said_as(w, said) is not None for entry in catalogue
+                                        for w in re.findall(r"[a-z]+", _nfc(entry).lower()))
+
+
+def _find_service_in_script(text: _Text, catalogue: list[str]) -> SlotHit | None:
+    """A catalogue entry named in Telugu or Devanagari script.
+
+    Either every distinctive word of the entry is said (one of three consonants or more, or a short
+    name like "sofa" said with its vowel), or at least half of them are and one of those is the entry's
+    own: a word several entries share names none of them. "मेरी हेल्थ ठीक नहीं है" (my health is not
+    good) was offered women's health, and "గైడెన్స్" (guidance) one of three guidance services (review of
+    2026-09-25). A tie between two partial matches names neither."""
+    said = [(t.text, _indic_skeleton(t.text)) for t in text.tokens if _INDIC_WORD_RE.fullmatch(t.text)]
+    said = [(raw, sk) for raw, sk in said if len(sk) >= 2]
+    if not said:
+        return None
+    entries = []
+    for entry in catalogue:
+        words = re.findall(r"[a-z]+", _nfc(entry).lower())
+        entries.append((entry, [w for w in words if w not in GENERIC_PRODUCT_WORDS] or words))
+    owners: dict[str, set[int]] = {}
+    for i, (_, sig) in enumerate(entries):
+        for w in sig:
+            owners.setdefault(_latin_skeleton(_singular(w)), set()).add(i)
+    scored: list[tuple[tuple, int, str, str]] = []
+    for i, (entry, sig) in enumerate(entries):
+        matched = [(w, *hit) for w in sig if (hit := _said_as(w, said)) is not None]
+        if not matched:
+            continue
+        strong = [w for w, _, form in matched if len(_latin_skeleton(form)) >= _SKELETON_MIN]
+        if len(matched) == len(sig):
+            if not strong and not all(_same_vowel(raw, form) for _, raw, form in matched):
+                continue
+        elif len(matched) / len(sig) < 0.5 or not any(owners[_latin_skeleton(_singular(w))] == {i}
+                                                     for w in strong):
+            continue
+        scored.append(((len(matched) / len(sig), len(strong), -len(sig)), i, entry, matched[0][1]))
+    if not scored:
+        return None
+    scored.sort(key=lambda s: (s[0], -s[1]), reverse=True)
+    best = scored[0]
+    if best[0][0] < 1 and len(scored) > 1 and scored[1][0] == best[0]:
+        return None
+    return SlotHit("service", best[2], 0.75 if best[0][0] == 1 else 0.65, best[3])
 
 
 def _norm_entry(entry: str) -> str:
@@ -757,6 +1001,10 @@ def _find_service(text: _Text, catalogue: list[str], *, bare: bool = False) -> S
         ]
         if matching:
             return _hit("service", min(matching)[2], 0.85, text, best[3])
+    # 2b. An English entry said in Telugu or Hindi script ("ట్రావెల్ ఇన్సూరెన్స్").
+    in_script = _find_service_in_script(text, catalogue)
+    if in_script is not None:
+        return in_script
     # 3. Token overlap with an entry ("general check" ~ "General Checkup").
     words = [t.norm for t in text.tokens]
     scored: list[tuple[float, int, str, str]] = []
@@ -812,6 +1060,12 @@ _YES: dict[str, float] = _nfc_keys({  # marker -> confidence
     "ఔను": 0.95, "అవును": 0.95, "సరే": 0.85, "సరి": 0.8, "కావాలి": 0.8, "చేయండి": 0.85,
     # The honorific fuses onto the word in speech: అవును + అండి -> అవునండి.
     "అవునండి": 0.95, "అవునండీ": 0.95, "సరేనండి": 0.85, "సరేనండీ": 0.85, "avunandi": 0.95,
+    # "హా" (yes) and "అలాగే" (alright) are how Telugu callers most often say yes: at "shall our team call
+    # you?" both got silence, and at the caller-ID question "హా అండి" threw the number away (review of
+    # 2026-09-25). Whole replies only (see _WHOLE_UTTERANCE_ONLY): "అలాగే నాకు ఇంకో డౌట్" is "also, ...".
+    "హా": 0.8, "హాఁ": 0.8, "హా అండి": 0.85, "హాండి": 0.85, "హా సరే": 0.9, "అలాగే": 0.85, "అలాగే అండి": 0.9,
+    "అలాగేనండి": 0.9, "అలాగే చేయండి": 0.9, "తప్పకుండా": 0.9, "tappakunda": 0.9, "alage": 0.85,
+    "alage andi": 0.9, "ha andi": 0.85, "haa andi": 0.85,
 })
 _NO: dict[str, float] = _nfc_keys({
     "no": 0.95, "nope": 0.9, "nah": 0.85, "not really": 0.85, "don't": 0.7, "dont": 0.7, "do not": 0.7,
@@ -832,8 +1086,11 @@ _NEUTRAL_IDIOMS = (
     "koi baat nahi", "koi baat nahin", "koi dikkat nahi", "koi problem nahi", "कोई बात नहीं", "कोई दिक्कत नहीं",
     "parvaledu", "parvaledhu", "parledu", "parledhu", "పర్వాలేదు", "పర్లేదు", "ఫర్వాలేదు",
 )
-# Weak markers only count as the whole utterance ("right", not "right now") or at its start ("ji").
-_WHOLE_UTTERANCE_ONLY = {"right", "fine", "done", "ho", "ha"}
+# Weak markers only count as the whole utterance ("right", not "right now") or at its start ("ji"), and
+# never asked back: "హా?" / "right?" is "huh?" / "is that right?", not a yes.
+_WHOLE_UTTERANCE_ONLY = {"right", "fine", "done", "ho", "ha"} | {_nfc(w) for w in (
+    "హా", "హాఁ", "హా అండి", "హాండి", "అలాగే", "అలాగే అండి", "అలాగేనండి", "alage", "alage andi", "ha andi",
+    "haa andi")}
 _START_ONLY = {"ji", _nfc("जी")}
 _YES_RE = _phrase_re(_YES)
 _NO_RE = _phrase_re(_NO)
@@ -855,10 +1112,11 @@ def _find_yes_no(text: _Text) -> SlotHit | None:
         return None
     s = _NEUTRAL_RE.sub(lambda m: " " * len(m.group()), text.norm)
     candidates: list[tuple[int, int, str, float]] = []  # (start, -length, value, confidence)
+    asked_back = "?" in text.original
     for value, pattern, table in (("yes", _YES_RE, _YES), ("no", _NO_RE, _NO)):
         for m in pattern.finditer(s):
             word = m.group()
-            if word in _WHOLE_UTTERANCE_ONLY and s.strip() != word:
+            if word in _WHOLE_UTTERANCE_ONLY and (s.strip() != word or asked_back):
                 continue
             if word in _START_ONLY and m.start() != 0:
                 continue
@@ -909,6 +1167,18 @@ _TRIGGERS_NEEDING_COPULA = {("main",), ("mai",), (_nfc("मैं"),)}
 # capitalised, or the utterance must end with it ("I am ravi").
 _TRIGGERS_NEEDING_PROPER_NOUN = {("i", "am"), ("i'm",), ("this", "is"), ("nenu",), (_nfc("నేను"),), ("name",)}
 _COPULAS = {_nfc(w) for w in ("hoon", "hun", "hu", "bol", "bolta", "bolti", "raha", "rahi", "हूँ", "हूं", "बोल")}
+# A bare "name" word after one of these is somebody else's name ("your clinic's name", "మీ క్లినిక్ పేరు").
+_NAME_NOUNS = {_nfc(w) for w in ("name", "naam", "peru", "పేరు", "नाम")}
+_NOT_CALLERS = {_nfc(w) for w in (
+    "your", "clinic", "clinic's", "company", "company's", "shop", "hospital", "doctor", "doctor's", "business",
+    "office", "మీ", "మీరు", "క్లినిక్", "కంపెనీ", "షాప్", "హాస్పిటల్", "డాక్టర్", "ఆఫీస్", "आपका", "आपकी", "आपके",
+    "क्लिनिक", "कंपनी", "दुकान", "डॉक्टर", "aapka", "aapki", "mee", "mi")}
+# Speech recognition capitalises names, so a lower-case (or caseless Telugu/Hindi) word after "I am" /
+# "this is" / "నేను" is only probably a name ("I am choosing universities" was thanked as "Choosing
+# Universities", 21fd9a): it counts when the name was asked for (the expecting boost lifts it over the
+# engine's bar for an awaited slot), never unasked.
+_WEAK_NAME = 0.6
+_CASELESS_NAME_WORDS = 2
 # Tokens that may sit between the trigger and the name ("mera naam hai Ravi", "this is Dr Priya").
 _NAME_LEAD_IN = {_nfc(w) for w in ("is", "hai", "है", "ji", "sir", "madam", "dr", "doctor", "mr", "mrs", "ms", "shri")}
 # A capitalised word after one of these is the doctor's name, not the caller's ("see Dr Sharma").
@@ -953,6 +1223,31 @@ _NAME_STOP_EXTRA = (
     "ప్లాన్", "ప్లాన్స్", "పాలసీ", "ఇన్సూరెన్స్", "ఇన్స్యూరెన్స్", "ప్రీమియం", "గురించి", "కోసం",
     "प्लान", "पॉलिसी", "इंश्योरेंस", "इन्शुरन्स", "बीमा", "प्रीमियम", "बारे", "लेना", "लेनी", "करना", "खरीदना",
     "चाहता", "चाहती", "जानना",
+    # Holding, thanking and putting-off words said at "your name?": "Wait", "रुकिए", "ఆగండి", "హ్మ్",
+    # "धन्यवाद" and "बाद में" were each thanked as the caller's name (review of 2026-09-25).
+    "wait", "hold", "minute", "minutes", "second", "seconds", "sec", "moment", "later", "maybe", "already", "told",
+    "tell", "said", "say", "know", "idea", "decide", "decided",
+    "रुकिए", "रुकिये", "रुको", "रुकें", "हम्म", "धन्यवाद", "शुक्रिया", "फिर", "दोबारा", "बाद", "कभी", "सोच", "मिनट",
+    "सेकंड", "रहने", "दीजिए", "दीजिये", "था", "थी", "थे", "ना", "चुका", "चुकी", "चुके", "पता", "मालूम", "समझ",
+    "सुनाई", "हाय", "वेट", "होल्ड",
+    "ఆగండి", "ఆగు", "హ్మ్", "హ్మ్మ్", "నిమిషం", "ఒక్క", "ఒక్కసారి", "ఇంకో", "ఇంకొక", "ఇంకా", "ప్రశ్న", "మళ్ళీ",
+    "మళ్లీ", "తర్వాత", "తరువాత", "కదా", "వద్దులే", "హాయ్", "వెయిట్", "హోల్డ్", "సెకండ్", "మినిట్", "మా", "మన",
+    "డీటెయిల్స్", "డిటెయిల్స్", "డీటైల్స్", "వివరాలు", "details", "डिटेल्स", "जानकारी",
+    "ఇంతకుముందే", "ముందే", "ఇందాక", "ఇప్పుడే", "मैंने", "पहले", "अभी",
+    "maine", "bataya", "bata", "bola", "tha", "thi", "baad", "phir", "dobara", "ruko", "rukiye", "pata",
+    "kada", "tarvata", "aagandi", "okka", "nimisham", "teliyadu", "teledu", "cheppanu",
+    # Question and amount words: "Any discount?", "ఫీజు ఎంత?" (how much is the fee?), "సురేష్ ఉన్నారా?"
+    # (is Suresh there?), "डिस्काउंट मिलेगा?" were each taken as a name at the name question.
+    "any", "anything", "something", "nothing", "discount", "available",
+    "ఎంత", "ఎన్ని", "ఉన్నారా", "ఉందా", "ఉంటారా", "ఉంటుందా", "ఎందుకండి", "దేనికి", "ఎవరండి",
+    "कितना", "कितनी", "कितने", "मिलेगा", "मिलेगी", "लगेगा", "लगेगी", "किस", "किसलिए", "लिए", "kitna", "kisliye",
+    # A number's label, and paying: "mobile 98480 12345" named the caller "Mobile", "यूपीआई" (UPI)
+    # was saved as the name when the payment question looped.
+    "first", "last", "next", "same", "another", "other", "alternate", "mobile", "whatsapp", "contact", "office",
+    "home", "landline", "personal", "write", "note", "take", "give", "upi", "cash", "card", "gpay", "phonepe",
+    "paytm", "मोबाइल", "व्हाट्सएप", "लिखिए", "लिख", "लीजिए", "लिजिए", "कॉल", "फोन", "फ़ोन", "यूपीआई", "कैश",
+    "कार्ड", "गूगल", "पे", "फोनपे", "फ़ोनपे", "पेटीएम", "కాల్", "ఫోన్", "మొబైల్", "వాట్సాప్", "ఆఫీస్", "నంబర్",
+    "నెంబర్", "యూపీఐ", "క్యాష్", "కార్డ్", "గూగుల్", "పే", "ఫోన్పే", "పేటీఎం",
 )
 
 
@@ -975,10 +1270,50 @@ def _keyword_words() -> set[str]:
 _NAME_STOP = _keyword_words()
 
 
+# How callers describe themselves after "I am": never a name, whatever the case ("I am confused", "I am a
+# fresher", "I'm interested"). A lower-case "-ing" word is a verb ("I am choosing universities", 21fd9a).
+_SELF_DESCRIPTIONS = frozenset((
+    "confused", "interested", "worried", "busy", "ready", "sure", "fine", "free", "available", "student",
+    "graduate", "fresher", "working", "employed", "unemployed", "married", "single", "urgent", "okay", "ok",
+    "unable", "planning", "thinking", "looking", "calling", "speaking", "asking", "trying", "going",
+    # The same, as Sarvam writes them for a Telugu or Hindi caller ("నేను రెడీ", "मैं बिज़ी हूँ").
+    "రెడీ", "బిజీ", "ఫ్రీ", "స్టూడెంట్", "ఇక్కడే", "ఇక్కడ", "అక్కడ", "కూడా", "रेडी", "बिज़ी", "बिजी", "फ्री",
+    "स्टूडेंट", "यहाँ", "यहां", "वहाँ", "भी",
+))
+_VERB_ING_MIN = 5
+# Verbs and questions, which no name is: at "మీ పేరు?" callers said "తర్వాత చెప్తా" (I'll tell you later),
+# "ఆగండి" (wait), "తెలీదు" (don't know), "చెప్పను" (I won't say), "వినిపిస్తుందా?" (can you hear me?),
+# "मैंने बताया था" (I told you), "बाद में बताऊँगा", and each was saved as the name (review of 2026-09-25).
+# Stems of telling, thinking, knowing, hearing and deciding, and the endings of polite commands, negations,
+# futures and questions - never how a name ends: "చందు", "శ్రీను", "భాను", "प्रिया", "गंगा" keep theirs.
+_NOT_NAME_STEM = re.compile(_nfc(
+    r"^(?:చెప్ప|చెప్త|చెబు|చెబ|ఆలోచ|తెలి|తెలీ|వినిపి|వినపడ|వినబడ|అర్థ|డిసైడ్|ఎందుక|ఉంద|ఉన్నా|చేస్త|చేశా|చేసా|"
+    r"చేయ|చేసు|बता|बोल|सोच|रुक(?!्)|समझ|सुनाई|सुनिए|सुनो|दोबारा|कितन)"))
+# An English word with a Telugu case ending ("షోరూమ్ని", the showroom; "ఆఫీస్లో", in the office) and a
+# conditional ("తీసుకుంటే", if you take) are not names either.
+_NOT_NAME_END = re.compile(_nfc(
+    r"(?:ండి|ండీ|లేదు|లేను|కదా|నుగా|ుందా|న్నారా|ంటారా|స్తారా|న్నాయా|స్తా|స్తాను|స్తాం|స్తాము|ంటాను)$|(?<!ం)దు$|"
+    r"్(?:ని|ను|కి|కు|లో|తో)$|(?:ంటే|స్తే|ితే)$|"
+    r"(?:ूँगा|ूंगा|ऊँगा|ऊंगा|ूँगी|ूंगी|ऊँगी|ऊंगी|ेंगे|ेगा|ेगी|िए|िये|इए|इये)$"))
+# "చెప్పాను", "ఉంటాను", "మాట్లాడుతున్నాను" (I told / I'll stay / I am speaking): a first-person verb. A name
+# ending the same way is short ("భాను").
+_FIRST_PERSON_TE = _nfc("ాను")
+_FIRST_PERSON_MIN = 5
+
+
+def _is_verb_form(low: str) -> bool:
+    """A Telugu or Hindi verb, question or negation form (see _NOT_NAME_STEM)."""
+    if low.isascii():
+        return False
+    return bool(_NOT_NAME_STEM.match(low) or _NOT_NAME_END.search(low)
+                or (low.endswith(_FIRST_PERSON_TE) and len(low) >= _FIRST_PERSON_MIN))
+
+
 def _is_name_token(t: _Tok) -> bool:
     return (
-        t.num is None and len(t.low) >= 2 and t.low not in _NAME_STOP
-        and all(unicodedata.category(c)[0] in "LM" for c in t.low)
+        t.num is None and len(t.low) >= 2 and t.low not in _NAME_STOP and t.low not in _SELF_DESCRIPTIONS
+        and not (t.text.islower() and t.text.isascii() and len(t.low) >= _VERB_ING_MIN and t.low.endswith("ing"))
+        and all(unicodedata.category(c)[0] in "LM" for c in t.low) and not _is_verb_form(t.low)
     )
 
 
@@ -998,18 +1333,22 @@ def _collect_name(tokens: list[_Tok], start: int) -> list[_Tok]:
     return name
 
 
-def _bare_name(toks: list[_Tok], *, bare: bool) -> list[_Tok]:
+def _bare_name(toks: list[_Tok], *, bare: bool, question: bool = False) -> list[_Tok]:
     """Name tokens of an utterance that states no trigger phrase.
 
     Either the whole utterance is 1-3 name-like words ("Ravi Kumar" - any case when
     the agent asked for a name, capitalised otherwise), or a capitalised run of
     name-like words sits inside a longer utterance ("tomorrow 5 pm, Ravi, 98480 12345"):
-    STT capitalises proper nouns and every keyword this module knows is excluded.
+    STT capitalises proper nouns and every keyword this module knows is excluded. A
+    capitalised run inside a question is what the question is about ("What about Star
+    Health?", "Is Suresh available?"), never the caller's name.
     """
     words = [t for t in toks if t.low not in _BARE_FILLER]
     if 1 <= len(words) <= 3 and all(_is_name_token(t) for t in words):
         if bare or all(t.text[0].isupper() for t in words):
             return words
+    if question:
+        return []
     run: list[_Tok] = []
     for i, t in enumerate(toks):
         if i > 0 and _is_name_token(t) and t.text[0].isupper() and toks[i - 1].low not in _DOCTOR_WORDS:
@@ -1019,6 +1358,45 @@ def _bare_name(toks: list[_Tok], *, bare: bool) -> list[_Tok]:
         elif run:
             break
     return run
+
+
+def _cased(t: _Tok) -> bool:
+    """Written in a script with capitals (Latin); Telugu and Devanagari have none to go by."""
+    return t.text[:1].lower() != t.text[:1].upper()
+
+
+# Question openers: a capitalised word after one is what is asked about ("Is Suresh available?").
+_QUESTION_START = frozenset((
+    "what", "whats", "what's", "is", "are", "do", "does", "did", "can", "could", "will", "would", "any", "how",
+    "which", "who", "where", "when", "why", "should", "shall", "may",
+))
+
+
+def _is_question(text: _Text) -> bool:
+    return "?" in text.original or (bool(text.tokens) and text.tokens[0].low in _QUESTION_START)
+
+
+def _not_an_answer(text: _Text) -> bool:
+    """A reply that puts the question off, turns it down, complains or asks why - whatever its words, it
+    is not a name: "తర్వాత చెప్తా" (later), "रहने दीजिए" (leave it), "చెప్పాను కదా" (I told you), "मैंने
+    बताया था", "I will call back", "किसलिए?" (what for?) were each saved as one (review of 2026-09-25)."""
+    said = text.original
+    return bool(_UNDECIDED_RE.search(text.norm) or RQ.defers(said) or RQ.soft_declines(said)
+                or RQ.complains_already_told(said) or RQ.calls_back_themselves(said)
+                or RQ.asks_why_details(said) or RQ.asks_why(said))
+
+
+def _name_before_number(text: _Text) -> list[_Tok]:
+    """"Ravi, 98480 12345" at the name question: the words before the number, when all of them are a
+    name (the number's digits failed the whole-reply rule and the name was asked again, in all three
+    languages; "Ravi Kumar, 98480 12345" kept only "Kumar"). Never the words after the number:
+    "98480 12345 पर कॉल करो" (call on ...) and "98480 12345, wait" name nobody."""
+    for digits, first, _ in _digit_runs(text):
+        if _normalise_phone(digits) is None:
+            continue
+        words = [t for t in text.tokens[:first] if t.low not in _BARE_FILLER]
+        return words if 1 <= len(words) <= 3 and all(_is_name_token(t) for t in words) else []
+    return []
 
 
 def _find_name(text: _Text, *, bare: bool) -> SlotHit | None:
@@ -1035,12 +1413,22 @@ def _find_name(text: _Text, *, bare: bool) -> SlotHit | None:
             after = lows[i + len(trigger) + len(name):i + len(trigger) + len(name) + 3]
             if trigger in _TRIGGERS_NEEDING_COPULA and not (set(after) & _COPULAS):
                 continue
+            if len(trigger) == 1 and trigger[0] in _NAME_NOUNS and i > 0 and lows[i - 1] in _NOT_CALLERS:
+                continue            # "మీ క్లినిక్ పేరు ..." / "your clinic's name": someone else's name
+            confidence = _NAME_TRIGGERS[trigger]
             if trigger in _TRIGGERS_NEEDING_PROPER_NOUN and not all(t.text[0].isupper() for t in name):
                 if any(w not in _BARE_FILLER and w not in _NAME_LEAD_IN for w in after):
                     continue
+                # Only Latin script has capitals to go by: "నేను రమేష్" / "నేను సాయి కిరణ్" ending the line is
+                # a name as sure as "I am Ramesh" (review of 2026-09-25); a lower-case "i am ravi" stays
+                # weak, and so do three caseless words, which are more often a clause than a name.
+                if any(_cased(t) for t in name) or len(name) > _CASELESS_NAME_WORDS:
+                    confidence = min(confidence, _WEAK_NAME)
             raw = text.original[toks[i].start:name[-1].end]
-            return SlotHit("customer_name", _name_value(name), _NAME_TRIGGERS[trigger], raw)
-    name = _bare_name(toks, bare=bare)
+            return SlotHit("customer_name", _name_value(name), confidence, raw, introduced=True)
+    if _not_an_answer(text):
+        return None
+    name = (_name_before_number(text) if bare else []) or _bare_name(toks, bare=bare, question=_is_question(text))
     if name:
         raw = text.original[name[0].start:name[-1].end]
         return SlotHit("customer_name", _name_value(name), 0.7 if bare else 0.6, raw)

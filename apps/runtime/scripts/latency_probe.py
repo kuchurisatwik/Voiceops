@@ -42,6 +42,7 @@ FRAME_MS = 20
 SPEECH_RMS = 350.0        # int16 RMS above which a frame counts as agent speech
 SPEECH_ONSET_FRAMES = 3   # consecutive loud frames that start a speech segment
 SPEECH_GAP_S = 0.9        # silence that ends a speech segment
+STALL_S = 1.0             # a silence inside one reply longer than any natural pause of the voice
 DISCLOSURE_QUIET_S = 2.5  # the disclosure is several TTS chunks; wait this long after its last audio
 
 
@@ -277,7 +278,13 @@ async def run(args) -> int:
         heard = len(loud) * FRAME_MS / 1000
         r["heard_audio_s"] = round(heard, 2)
         r["gaps_s"] = gaps
-        print(f"  Q{idx + 1}: heard {heard:.1f}s of speech" + (f", gaps {gaps}" if gaps else ", no gaps"))
+        # bulbul's own pauses between phrases run up to ~0.96 s (p50 0.38 s over 92 lines); a silence
+        # longer than STALL_S inside a reply is a stall, anything shorter is most likely the voice.
+        stalls = [g for g in gaps if g > STALL_S]
+        r["stalls_s"] = stalls
+        print(f"  Q{idx + 1}: heard {heard:.1f}s of speech"
+              + (f", stalls {stalls}" if stalls else ", no stalls")
+              + (f" (pauses {[g for g in gaps if g <= STALL_S]})" if len(stalls) < len(gaps) else ""))
     print("\nCaller-perceived response latency (end of question -> first agent audio):")
     for r in results:
         lat = r["response_latency_ms"]

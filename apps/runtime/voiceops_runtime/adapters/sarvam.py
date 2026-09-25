@@ -128,7 +128,7 @@ class SarvamTTS(_SarvamBase):
             piece = text[start:start + _TTS_MAX_CHARS]
             payload = {
                 "text": piece,
-                "language_code": _bcp47(language),
+                "target_language_code": _bcp47(language),
                 "speaker": speaker,
                 "model": self._model,
             }

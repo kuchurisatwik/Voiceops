@@ -30,6 +30,14 @@ _BY_TYPE = {
 }
 
 UNAVAILABLE_MESSAGE = "The voice service is temporarily unavailable. Please try again in a few minutes."
+# Causes that waiting will not fix are not called temporary.
+_MESSAGES = {
+    "provider_quota": "The voice service is not available for this account right now. Please try again later.",
+    "voice_not_supported": "This agent's voice is not available. Please choose another voice for it and call again.",
+}
+# LiveKit's "no audio frames were pushed for text: <the agent's sentence>": a business line that says
+# "billing" or "Suite 402" must not read as a billing refusal.
+_SPOKEN_TEXT = re.compile(r"(pushed for text:).*", re.DOTALL)
 
 
 def classify_session_error(error: object) -> dict:
@@ -37,20 +45,21 @@ def classify_session_error(error: object) -> dict:
     kind = str(getattr(error, "type", "") or "")
     detail = str(getattr(error, "error", "") or error or "")
     label = str(getattr(error, "label", "") or "")
+    scan = _SPOKEN_TEXT.sub(r"\1", detail)
 
-    if _VOICE_REFUSED.search(detail):
+    if _VOICE_REFUSED.search(scan):
         code = "voice_not_supported"
-    elif (any(marker in detail.lower() for marker in QUOTA_MARKERS) or _QUOTA_WORD.search(detail)
-          or _STATUS_402.search(detail)):
+    elif (any(marker in scan.lower() for marker in QUOTA_MARKERS) or _QUOTA_WORD.search(scan)
+          or _STATUS_402.search(scan)):
         code = "provider_quota"
     else:
         code, _ = _BY_TYPE.get(kind, ("voice_service_error", "the call could not continue"))
 
     return {
         "code": code,
-        # One sentence, the same for every cause: a caller can act on "try again later" and on
-        # nothing else, and the specifics belong in the call record.
-        "message": UNAVAILABLE_MESSAGE,
+        # One sentence a caller can act on - "try again later", or, when waiting will not help,
+        # what will - and the specifics in the call record.
+        "message": _MESSAGES.get(code, UNAVAILABLE_MESSAGE),
         "detail": (f"{label}: " if label else "") + detail[:500],
     }
 

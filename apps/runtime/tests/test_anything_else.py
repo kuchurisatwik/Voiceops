@@ -12,7 +12,8 @@ from voiceops_runtime.conversation import phrases as P
 
 
 def _asked_anything_else(language: str = "en-IN"):
-    e = make_engine(language=language)
+    # The question is answered (a configured fact), then "anything else?" is open.
+    e = make_engine(language=language, facts={"hours": "We are open 10 AM to 7 PM, Monday to Saturday."})
     say(e, "what are your timings")
     e.state.awaiting = "anything_else"
     return e

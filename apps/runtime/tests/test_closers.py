@@ -19,6 +19,14 @@ CLOSERS = [
     "क्या आप कुछ और जानना चाहते हैं?",
     "क्या मैं आपकी कोई और मदद करूँ?",
     "మీకు ఇంకేమైనా సహాయం కావాలా?",
+    "మీకు ఇంకా ఏమైనా కావాలా?",
+    "क्या आपको कुछ और जानकारी चाहिए?",
+    "Anything else I can help you with today, sir?",
+    "Is there anything else you'd like to know?",
+    "Let me know if you need anything else.",
+    # Decoration is not content: the formula is still all there is.
+    "Is there anything else I can help you with? 😊",
+    "**Is there anything else I can help you with?**",
 ]
 
 KEEPERS = [
@@ -30,6 +38,18 @@ KEEPERS = [
     "Delivery to Hyderabad is 1,499 rupees.",
     # Mentions "else" but is carrying information, not closing.
     "Everything else on that order is already confirmed.",
+    # They open like the formula, then carry a topic, a choice or a number (review, 2026-09-25).
+    "మీకు ఇంకా ఏ రంగు కావాలి?",
+    "మీకు ఇంకా ఎన్ని రోజులు కావాలి?",
+    "మీకు ఇంకా ఎంత మంది సభ్యులను కవర్ చేయాలి?",
+    "क्या आपको कुछ और सदस्यों को भी जोड़ना है?",
+    "क्या आपको कुछ और रंग में चाहिए?",
+    "क्या आप कुछ और दिन के लिए बुक करना चाहेंगे?",
+    "Let me know if you want to add your parents to it.",
+    "Let me know if you want the 4 p.m. slot.",
+    "Can I help you book a visit for Saturday, or something else?",
+    "Anything else in mind, like a sofa-cum-bed?",
+    "Is there anything else about the sofa you want to know?",
 ]
 
 

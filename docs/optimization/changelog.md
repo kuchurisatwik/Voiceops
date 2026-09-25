@@ -5,6 +5,43 @@ rejected. An entry only belongs here once the change has been measured, not when
 
 ---
 
+## 2026-09-25 (evening) - Honest hand-off, the voice stutter, three calls fixed, two review waves
+
+**Asked.** When the agent has no information, say someone from the team who knows can call and ask
+for the name. Find the "voice gets stuck" glitch. Fix what went wrong in the last three calls (21fd9a
+consultancy, 45747a consultancy, aa4ac3 insurer), generally, for every business and language.
+
+**Changed.**
+- Hand-off: a reply that says nothing ("we have travel insurance - want more details?") or "I don't have
+  that" gets "Someone from our team who knows it well can call you and explain. May I have your name?"
+  - honest (no "transfer", no "please hold"), once per topic, declinable, "wait"/"later"/a new question
+  handled, parked and offered again before goodbye. The worker judges the model's last sentence whole
+  (closer or details offer dropped) and caps replies; the model is told never to offer details it lacks.
+- Voice: cached audio paced instead of burst (the stall that emptied the 200 ms audio queue), one
+  speech segment per reply, linear16 at 24 kHz, GC frozen after setup, clients built off the loop; the
+  closer filter no longer delays the first audio (it had added 470-700 ms).
+- Calls: "why do you need my number?" answered; "I already told you" apologises and moves on; number
+  read-back waits for yes/no and a corrected number is saved again; lead jobs say what they are for and
+  can be declined; a saved request is never recorded twice; goodbye no longer hangs up on a caller
+  still talking; fragments talked over within 3 words are heard as one; Telugu/Hindi-script product
+  names match the English catalogue; retrieval queries carry the product and the topic; demo service
+  lists derive what the business offers (not its intake inputs, prices, policies or negations).
+- Words: English keywords match as words ("coffee" is not "fee"), person nouns need a request, "what?"
+  and "again" only as a repeat, Telugu "never"/"whenever"/leave-taking ("ఉంటాను"), honorific "okay"s,
+  weak and non-names never saved, finished sentences commit fast in the turn detector.
+
+**Reviews.** Two adversarial waves (36 + 67 agents, every finding reproduced by a skeptic): 26 + 56
+confirmed, 5 rejected; all confirmed ones fixed with tests (test_review_wave1.py, test_review_wave2_*.py).
+
+**Result.** Runtime suite 1,490+ passing, API suite passing, ruff clean. Replay of 148 stored calls:
+13 decisions differ from this morning, each reviewed as intended; errors 0. Live probe: first audio at
+683 / 1261 / 745 ms, no stalls inside replies, no false interruptions, no event-loop stalls logged.
+
+**Not done.** Live transfer to a person (needs a number and staff routing). A restaurant is still
+offered a call back after an answer. UPI synonyms "google pay"/"phone pe" in roles/templates.json.
+
+---
+
 ## 2026-09-25 - The SecureShield call: details taken, fragments heard as one, two adversarial reviews
 
 **Observed.** A test call to the SecureShield Insurance demo: the caller asked about the Gold plan,

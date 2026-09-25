@@ -38,4 +38,33 @@ def test_opening_names_the_business_when_known():
     line = opening_line("en-IN", business_name="Biryani House")
     assert line == "Hi, this is Biryani House's AI assistant on a recorded line. How can I help?"
     assert opening_line("te-IN", business_name="Biryani House").startswith("నమస్కారం, నేను Biryani House AI")
-    assert "clinic" in opening_line("en-IN", business_name="  ").lower()  # blank name -> generic line
+    # A blank name gets the generic line - for any kind of business, not "the clinic's".
+    assert opening_line("en-IN", business_name="  ") == DISCLOSURE["en-IN"] + " " + QUESTION["en-IN"]
+    assert "clinic" not in DISCLOSURE["en-IN"].lower()
+
+
+def test_an_english_greeting_is_not_read_out_by_a_telugu_or_hindi_agent():
+    """aa4ac3: a Telugu disclosure, then "Thank you for calling SecureShield Insurance. I can help you with
+    policies, renewals, claims, payments ..." in the same Telugu voice - 13 s the caller talked over."""
+    greeting = ("Thank you for calling SecureShield Insurance. I can help you with policies, renewals, claims, "
+                "payments, and general insurance information. How may I assist you today?")
+    for language in ("te-IN", "hi-IN"):
+        line = opening_line(language, greeting, business_name="SecureShield Insurance")
+        assert line.endswith(QUESTION[language]) and "Thank you" not in line
+
+
+def test_a_greeting_in_another_language_than_the_agents_gives_way_to_its_question():
+    # English on Telugu, Telugu on Hindi, Hindi on English: the voice would read each in the wrong language.
+    assert opening_line("te-IN", "Welcome to Apex Dental!") == DISCLOSURE["te-IN"] + " " + QUESTION["te-IN"]
+    assert opening_line("hi-IN", "అపెక్స్ డెంటల్‌కి స్వాగతం!") == DISCLOSURE["hi-IN"] + " " + QUESTION["hi-IN"]
+    assert opening_line("en-IN", "एपेक्स डेंटल में आपका स्वागत है!") == DISCLOSURE["en-IN"] + " " + QUESTION["en-IN"]
+    # An English name inside a Telugu greeting is still a Telugu greeting.
+    assert opening_line("te-IN", "Apex Dental కి స్వాగతం!").endswith(" Apex Dental కి స్వాగతం!")
+
+
+def test_a_long_greeting_keeps_only_its_question():
+    greeting = ("Thank you for calling SecureShield Insurance. I can help you with policies, renewals, claims, "
+                "payments, and general insurance information. How may I assist you today?")
+    assert opening_line("en-IN", greeting).endswith(" How may I assist you today?")
+    assert opening_line("en-IN", "Welcome to Apex Dental, how can I help?").endswith(
+        " Welcome to Apex Dental, how can I help?")

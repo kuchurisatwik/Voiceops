@@ -417,7 +417,8 @@ def test_faq_answer_resumes_the_pending_question_and_stays_english_only():
 
 
 def test_question_with_nothing_known_deflects_instead_of_guessing():
-    """No profile, no KB / nothing relevant / failed lookup: say so and offer a message or a person."""
+    """No profile, no KB / nothing relevant / failed lookup: say so, and ask for the name so someone
+    from the team who knows can call (the user's rule since 2026-09-25) - never guess."""
     async def empty(_q):
         return []
 
@@ -426,7 +427,9 @@ def test_question_with_nothing_known_deflects_instead_of_guessing():
 
     for search in (None, empty, boom):
         e = make_engine(search=search)
-        assert say(e, "do you have parking?") == P.phrase("en-IN", "no_info_msg")
+        line = say(e, "do you have parking?")
+        assert line.startswith(P.phrase("en-IN", "handover_intro"))
+        assert asks(line, "ask_customer_name") and e.state.handover_pending
         assert e.decision.kind == "say" and e.decision.strategy == "knowledge" and e.state.llm_turns == 0
 
 

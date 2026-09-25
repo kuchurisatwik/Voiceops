@@ -51,7 +51,12 @@ _WORKER_SRC = (
 
 # Without live transfer (the default) the offer is a message only - never "connect you to someone",
 # which the receptionist cannot do.
-_DEFLECTION = P.phrase("en-IN", "no_info_msg")
+_DEFLECTION = P.phrase("en-IN", "handover_intro")     # the hand-off since 2026-09-25
+
+
+def _is_deflection(spoken: str) -> bool:
+    """Says it has no such information and asks for the name so the team can call - never guesses."""
+    return spoken.startswith(_DEFLECTION) and any(v in spoken for v in P.variants("en-IN", "ask_customer_name"))
 
 
 def _search_via(rag_client: RagClient | None):
@@ -60,12 +65,12 @@ def _search_via(rag_client: RagClient | None):
         if rag_client is None:
             return []
         try:
-            chunks = rag_client.search(question, top_k=2)
+            chunks = rag_client.search(question, top_k=3)
         except Exception:  # noqa: BLE001 - mirrors the worker's broad guard around the lookup
             return []
         if not chunks:
             return []
-        return [str(c)[:G.MAX_PASSAGE_CHARS] for c in chunks]
+        return [c[:G.MAX_PASSAGE_CHARS] for c in G.distinct_passages(chunks, 2)]
     return search
 
 
@@ -115,7 +120,8 @@ def test_lookup_decision_branches_match_worker_source():
     assert "if not chunks:" in _WORKER_SRC
     # A passage can be a whole short policy now (retrieve's whole_rules); the limit is shared so
     # the replica cannot quietly cut what the worker keeps.
-    assert "return [str(c)[:G.MAX_PASSAGE_CHARS] for c in chunks]" in _WORKER_SRC
+    assert "return [c[:G.MAX_PASSAGE_CHARS] for c in G.distinct_passages(chunks, KNOWLEDGE_TOP_K)]" in _WORKER_SRC
+    assert "rag_client.search, question, top_k=KNOWLEDGE_TOP_K + 1" in _WORKER_SRC
 
 
 # --- Scenario 1 (runtime slice): chunks -> grounded answer, not deflection --
@@ -139,7 +145,7 @@ def test_lookup_returns_joined_content_when_endpoint_finds_chunks(monkeypatch):
     # deflection). A passage without a ready sentence would go to the model with the chunks.
     assert spoken == "The clinic name is Apex Dental Clinic."
     assert engine.decision.kind == "say" and engine.decision.strategy == "knowledge"
-    assert spoken != _DEFLECTION
+    assert not _is_deflection(spoken)
 
 
 # --- Scenario 3: no knowledge base configured (Req 3.3) ---------------------
@@ -148,7 +154,7 @@ def test_lookup_reports_no_kb_when_rag_client_is_none():
     """With no KB configured (rag_client is None), the receptionist says it has no such
     information and offers a message or a person."""
     spoken, engine = _answer(None, "What are your opening hours?")
-    assert spoken == _DEFLECTION
+    assert _is_deflection(spoken)
     assert engine.decision.kind == "say" and engine.decision.knowledge == []
 
 
@@ -162,7 +168,7 @@ def test_lookup_degrades_gracefully_when_backend_unreachable(monkeypatch):
     _patch_transport(monkeypatch, _boom)
 
     spoken, _ = _answer(_client(), "What are your opening hours?")
-    assert spoken == _DEFLECTION
+    assert _is_deflection(spoken)
 
 
 def test_lookup_degrades_gracefully_on_backend_http_error(monkeypatch):
@@ -177,7 +183,7 @@ def test_lookup_degrades_gracefully_on_backend_http_error(monkeypatch):
     _patch_transport(monkeypatch, lambda req: httpx.Response(500, text="Server Error"))
 
     spoken, _ = _answer(_client(), "What are your opening hours?")
-    assert spoken == _DEFLECTION
+    assert _is_deflection(spoken)
 
 
 # --- Empty-result edge (basis of Req 3.2 preservation) ----------------------
@@ -192,7 +198,7 @@ def test_lookup_deflects_when_endpoint_returns_no_chunks(monkeypatch):
     _patch_transport(monkeypatch, lambda req: httpx.Response(200, json={"chunks": []}))
 
     spoken, _ = _answer(_client(), "Are helicopters allowed here?")
-    assert spoken == _DEFLECTION
+    assert _is_deflection(spoken)
 
 
 # --- Scenario 2 (reference): explicit human transfer is preserved (Req 3.1) --

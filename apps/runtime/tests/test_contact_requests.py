@@ -100,7 +100,10 @@ def test_questions_and_refusals_that_look_like_requests_start_no_callback(text):
     assert classify_intent(text)[0] != INTENT_LEAD
     e, _ = engine("en-IN")
     say(e, text)
-    assert e.state.goal != GOAL_LEAD
+    # Not taken as the caller asking to be called. (With nothing known about the business, the
+    # engine may OFFER its team for a question it cannot answer - an offer, not a request.)
+    assert not e.state.callback_asked
+    assert e.state.goal != GOAL_LEAD or e.state.handover_pending
 
 
 @pytest.mark.parametrize("text", [
